@@ -1,0 +1,29 @@
+import { defineConfig, devices } from "@playwright/test";
+
+const BASE_URL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
+
+export default defineConfig({
+  testDir: "./e2e",
+  fullyParallel: true,
+  // Fail the build if a `test.only` was committed.
+  forbidOnly: process.env.CI === "true",
+  retries: process.env.CI === "true" ? 2 : 0,
+  reporter: process.env.CI === "true" ? "github" : "list",
+
+  use: {
+    baseURL: BASE_URL,
+    trace: "on-first-retry",
+  },
+
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    { name: "mobile", use: { ...devices["Pixel 7"] } },
+  ],
+
+  webServer: {
+    command: "pnpm build && pnpm start",
+    url: BASE_URL,
+    reuseExistingServer: process.env.CI !== "true",
+    timeout: 180_000,
+  },
+});

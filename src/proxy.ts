@@ -1,0 +1,53 @@
+import NextAuth from "next-auth";
+import { NextResponse } from "next/server";
+
+import { authConfig } from "@/lib/auth/config";
+
+const { auth } = NextAuth(authConfig);
+
+/** Routes reachable without a session. Everything else requires one. */
+const PUBLIC_ROUTES = ["/", "/sign-in", "/sign-up", "/invite"] as const;
+
+/** Auth routes a signed-in user should be bounced away from. */
+const AUTH_ROUTES = ["/sign-in", "/sign-up"] as const;
+
+function matches(pathname: string, routes: readonly string[]): boolean {
+  return routes.some(
+    (route) => pathname === route || pathname.startsWith(`${route}/`),
+  );
+}
+
+/**
+ * Route-level access control.
+ *
+ * Named `proxy.ts` because Next.js 16 deprecated the `middleware` file
+ * convention in favour of this one; it runs at the same point in the request
+ * lifecycle.
+ *
+ * This is the coarse first gate: it decides who may load a page at all. It is
+ * not the authorization boundary — every server action and route handler
+ * re-checks permissions independently, because middleware alone cannot protect
+ * data, only navigation.
+ */
+export default auth((request) => {
+  const { pathname } = request.nextUrl;
+  const isSignedIn = request.auth !== null;
+
+  if (isSignedIn && matches(pathname, AUTH_ROUTES)) {
+    return NextResponse.redirect(new URL("/dashboard", request.nextUrl));
+  }
+
+  if (!isSignedIn && !matches(pathname, PUBLIC_ROUTES)) {
+    const signInUrl = new URL("/sign-in", request.nextUrl);
+    // Preserve the destination so sign-in can return the user to it.
+    signInUrl.searchParams.set("callbackUrl", pathname);
+    return NextResponse.redirect(signInUrl);
+  }
+
+  return NextResponse.next();
+});
+
+export const config = {
+  // Skip Next internals, the auth API, and anything with a file extension.
+  matcher: ["/((?!api/auth|_next/static|_next/image|.*\\..*).*)"],
+};

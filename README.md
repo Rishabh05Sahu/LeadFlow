@@ -1,0 +1,147 @@
+# LeadFlow AI
+
+The AI sales operating system for real estate consultancies.
+
+> **Status: Phase 1 (foundation).** Authentication, multi-tenancy, RBAC and the
+> application shell are built and tested. Leads, properties, pipeline, AI and
+> the remaining modules are not yet implemented — see [Roadmap](#roadmap).
+
+## Requirements
+
+- Node.js 22+
+- pnpm 10+
+- A PostgreSQL database (this project targets [Neon](https://neon.tech))
+
+## Getting started
+
+```bash
+pnpm install
+cp .env.example .env      # then fill in DATABASE_URL, DIRECT_URL, AUTH_SECRET
+pnpm db:deploy            # apply migrations
+pnpm db:seed              # optional: one org with a user at every role
+pnpm dev
+```
+
+`AUTH_SECRET` can be generated with `openssl rand -base64 32`.
+
+### Neon connection strings
+
+Two are required, and they are different:
+
+| Variable       | Endpoint | Used by                                         |
+| -------------- | -------- | ----------------------------------------------- |
+| `DATABASE_URL` | Pooled   | The running application                         |
+| `DIRECT_URL`   | Direct   | Prisma Migrate (DDL through a pooler is unsafe) |
+
+The pooled host contains `-pooler`; the direct host does not.
+
+## Commands
+
+| Command           | Description                    |
+| ----------------- | ------------------------------ |
+| `pnpm dev`        | Development server             |
+| `pnpm build`      | Production build               |
+| `pnpm verify`     | Typecheck, lint and unit tests |
+| `pnpm test`       | Unit tests (Vitest)            |
+| `pnpm test:e2e`   | End-to-end tests (Playwright)  |
+| `pnpm db:migrate` | Create and apply a migration   |
+| `pnpm db:deploy`  | Apply pending migrations       |
+| `pnpm db:seed`    | Seed development data          |
+| `pnpm db:studio`  | Browse the database            |
+
+Run `pnpm verify` before every commit.
+
+## Architecture
+
+Data flows in one direction, and each layer has one job:
+
+```
+UI component  →  server action  →  service  →  Prisma  →  PostgreSQL
+```
+
+- **Components** render. They never query the database and never hold business
+  logic.
+- **Server actions** (`*.actions.ts`) authorize, validate, and translate errors
+  into a typed `ActionResult`. They resolve rather than throw, so a stack trace
+  can never reach the browser.
+- **Services** (`*.service.ts`) own business rules and are the only layer that
+  touches Prisma.
+
+### Multi-tenancy
+
+Every tenant-owned table carries an `organizationId`, and every query is scoped
+by it.
+
+The scope comes from `requireOrgContext()` — resolved from the session on the
+server — and **never** from request input. A caller cannot reach another
+tenant's data by supplying a different id, because no code path reads an
+organization id from the client.
+
+`getAuthContext()` re-reads the user row on each request rather than trusting
+the session token's claims, so a revoked role or a suspended account takes
+effect immediately instead of whenever the token expires.
+
+### Authorization
+
+`src/lib/auth/permissions.ts` holds the role → permission matrix, and it is the
+single source of truth. Call sites check _permissions_, never roles, so adding a
+role is a matrix edit rather than a hunt through conditionals.
+
+Authorization is enforced at three independent layers:
+
+1. `src/proxy.ts` — decides who may load a route at all
+2. Route/layout — `requirePermission()` before rendering
+3. Server action — `requirePermission()` before acting
+
+Hiding a nav item is a usability affordance, never a security control.
+
+## Project structure
+
+```
+src/
+  app/              routes (route groups: (auth), (app))
+  components/       shared UI — ui/ is shadcn, layout/ is the app shell
+  config/           env validation, navigation
+  features/         one folder per domain: components, schemas, server
+  lib/              framework-agnostic utilities (auth, errors, logging)
+  providers/        React context providers
+  server/           auth context, database client, cross-cutting services
+  types/            ambient type declarations
+```
+
+Features are self-contained. Related code lives together rather than being
+scattered across shared folders by file type.
+
+## Testing
+
+- **Unit** (Vitest) — services, schemas and the permission matrix
+- **E2E** (Playwright) — critical user flows against a real database
+
+The permission matrix is tested exhaustively: least-privilege expectations for
+every role are asserted, so a careless widening of access fails CI.
+
+## Roadmap
+
+Phase 1 is partially complete. Remaining work, in order:
+
+| Phase | Scope                                                         | Status         |
+| ----- | ------------------------------------------------------------- | -------------- |
+| 1     | Auth, organizations, users, RBAC, app shell, theme, settings   | ✅ Done        |
+| 1     | Onboarding wizard, team invitations, branding upload           | ⬜ Next        |
+| 2     | Leads, properties, projects, tags, custom fields               | ⬜ Not started |
+| 3     | Pipeline, tasks, appointments, notifications, search           | ⬜ Not started |
+| 4     | Knowledge base, AI chat, recommendations, conversations        | ⬜ Not started |
+| 5     | Automation engine, analytics, reports, exports                 | ⬜ Not started |
+| 6     | Voice AI, WhatsApp, calendar, email, billing                   | ⬜ Not started |
+
+## Deployment
+
+| Concern  | Target           |
+| -------- | ---------------- |
+| App      | Vercel           |
+| Database | Neon PostgreSQL  |
+| Storage  | Supabase Storage |
+| Cache    | Upstash Redis    |
+
+Set `SKIP_ENV_VALIDATION=true` only in CI. In every deployed environment,
+environment validation must run.

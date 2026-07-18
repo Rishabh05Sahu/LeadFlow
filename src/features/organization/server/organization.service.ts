@@ -1,0 +1,133 @@
+import { UserStatus } from "@prisma/client";
+
+import { NotFoundError } from "@/lib/errors";
+import { prisma } from "@/server/db/prisma";
+import type { OrgContext } from "@/server/auth/context";
+import { recordAudit } from "@/server/services/audit.service";
+
+import type { UpdateOrganizationInput } from "@/features/organization/schemas/organization.schema";
+
+export interface OrganizationSummary {
+  id: string;
+  name: string;
+  slug: string;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  timezone: string;
+  currency: string;
+  subscriptionPlan: string;
+  subscriptionStatus: string;
+  memberCount: number;
+  createdAt: Date;
+}
+
+/**
+ * Loads the caller's organization.
+ *
+ * The id comes from {@link OrgContext} — resolved from the session server-side —
+ * never from request input, so this cannot be pointed at another tenant.
+ *
+ * @throws {NotFoundError} when the organization has been deleted.
+ */
+export async function getOrganization(
+  context: OrgContext,
+): Promise<OrganizationSummary> {
+  const organization = await prisma.organization.findFirst({
+    where: { id: context.organizationId, deletedAt: null },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      email: true,
+      phone: true,
+      address: true,
+      timezone: true,
+      currency: true,
+      subscriptionPlan: true,
+      subscriptionStatus: true,
+      createdAt: true,
+      _count: {
+        select: {
+          users: { where: { deletedAt: null, status: UserStatus.ACTIVE } },
+        },
+      },
+    },
+  });
+
+  if (organization === null) {
+    throw new NotFoundError("Organization");
+  }
+
+  const { _count, ...rest } = organization;
+
+  return { ...rest, memberCount: _count.users };
+}
+
+/**
+ * Updates the caller's organization profile.
+ *
+ * The slug is deliberately not updatable here: it appears in URLs and in
+ * future tenant-scoped links, so changing it is a migration rather than an
+ * edit.
+ */
+export async function updateOrganization(
+  context: OrgContext,
+  input: UpdateOrganizationInput,
+): Promise<OrganizationSummary> {
+  const existing = await prisma.organization.findFirst({
+    where: { id: context.organizationId, deletedAt: null },
+    select: { id: true, name: true, email: true, phone: true, address: true },
+  });
+
+  if (existing === null) {
+    throw new NotFoundError("Organization");
+  }
+
+  // Normalisation lives here rather than in the schema — see the note in
+  // `organization.schema.ts`. An omitted or blank optional field clears the
+  // stored value.
+  const normalized = {
+    name: input.name.trim(),
+    email: blankToNull(input.email)?.toLowerCase() ?? null,
+    phone: blankToNull(input.phone),
+    address: blankToNull(input.address),
+    timezone: input.timezone,
+    currency: input.currency.trim().toUpperCase(),
+  };
+
+  await prisma.organization.update({
+    where: { id: context.organizationId },
+    data: normalized,
+  });
+
+  await recordAudit({
+    organizationId: context.organizationId,
+    actorId: context.userId,
+    action: "organization.updated",
+    entityType: "Organization",
+    entityId: context.organizationId,
+    metadata: {
+      before: {
+        name: existing.name,
+        email: existing.email,
+        phone: existing.phone,
+        address: existing.address,
+      },
+      after: {
+        name: normalized.name,
+        email: normalized.email,
+        phone: normalized.phone,
+        address: normalized.address,
+      },
+    },
+  });
+
+  return getOrganization(context);
+}
+
+/** Treats an omitted or whitespace-only value as "cleared". */
+function blankToNull(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed === undefined || trimmed === "" ? null : trimmed;
+}
