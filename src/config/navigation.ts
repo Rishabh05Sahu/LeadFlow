@@ -7,7 +7,13 @@ import type { Permission } from "@/lib/auth/permissions";
  * it to a component.
  */
 export type NavIconName =
-  "dashboard" | "leads" | "properties" | "projects" | "team" | "settings";
+  | "dashboard"
+  | "leads"
+  | "tasks"
+  | "properties"
+  | "projects"
+  | "team"
+  | "settings";
 
 export interface NavItem {
   label: string;
@@ -39,6 +45,12 @@ export const PRIMARY_NAV: readonly NavItem[] = [
     href: "/leads",
     icon: "leads",
     permission: "lead:read",
+  },
+  {
+    label: "Tasks",
+    href: "/tasks",
+    icon: "tasks",
+    permission: "task:read",
   },
   {
     label: "Properties",

@@ -89,12 +89,15 @@ model Organization {
   subscriptionPlan   SubscriptionPlan   @default(FREE)
   subscriptionStatus SubscriptionStatus @default(TRIALING)
 
-  users       User[]
-  invitations Invitation[]
-  auditLogs   AuditLog[]
-  leads       Lead[]
-  projects    Project[]
-  properties  Property[]
+  users         User[]
+  invitations   Invitation[]
+  auditLogs     AuditLog[]
+  leads         Lead[]
+  projects      Project[]
+  properties    Property[]
+  tasks         Task[]
+  appointments  Appointment[]
+  notifications Notification[]
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -127,12 +130,17 @@ model User {
 
   lastLoginAt DateTime?
 
-  accounts       Account[]
-  sessions       Session[]
-  auditLogs      AuditLog[]
-  invitesSent    Invitation[]   @relation("InvitedBy")
-  assignedLeads  Lead[]         @relation("AssignedLeads")
-  leadActivities LeadActivity[] @relation("LeadActivities")
+  accounts             Account[]
+  sessions             Session[]
+  auditLogs            AuditLog[]
+  invitesSent          Invitation[]   @relation("InvitedBy")
+  assignedLeads        Lead[]         @relation("AssignedLeads")
+  leadActivities       LeadActivity[] @relation("LeadActivities")
+  assignedTasks        Task[]         @relation("AssignedTasks")
+  createdTasks         Task[]         @relation("CreatedTasks")
+  assignedAppointments Appointment[]  @relation("AssignedAppointments")
+  createdAppointments  Appointment[]  @relation("CreatedAppointments")
+  notifications        Notification[] @relation("Notifications")
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -387,7 +395,9 @@ model Lead {
   /// Required when CLOSED_LOST, so lost-reason analytics are possible.
   lostReason      String?
 
-  activities LeadActivity[]
+  activities   LeadActivity[]
+  tasks        Task[]
+  appointments Appointment[]
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -551,7 +561,8 @@ model Property {
 
   description String?
 
-  media PropertyMedia[]
+  media        PropertyMedia[]
+  appointments Appointment[]
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -586,4 +597,168 @@ model PropertyMedia {
 
   @@index([propertyId, position])
   @@map("property_media")
+}
+
+// ---------------------------------------------------------------------------
+// Follow-ups, appointments and notifications
+// ---------------------------------------------------------------------------
+
+enum TaskStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+/// A follow-up somebody owes a lead.
+///
+/// The whole product exists because follow-ups get forgotten, so this is
+/// deliberately a first-class record rather than a note on a lead.
+model Task {
+  id String @id @default(uuid()) @db.Uuid
+
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  /// Most tasks concern a lead, but not all — "chase the builder for the
+  /// brochure" is real work with no lead attached.
+  leadId String? @db.Uuid
+  lead   Lead?   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  /// Null when unassigned. `SetNull` so a departing agent's tasks survive.
+  assignedUserId String? @db.Uuid
+  assignedUser   User?   @relation("AssignedTasks", fields: [assignedUserId], references: [id], onDelete: SetNull)
+
+  createdById String? @db.Uuid
+  createdBy   User?   @relation("CreatedTasks", fields: [createdById], references: [id], onDelete: SetNull)
+
+  title       String
+  description String?
+
+  dueAt    DateTime?
+  priority TaskPriority @default(MEDIUM)
+  status   TaskStatus   @default(PENDING)
+
+  completedAt DateTime?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  // "What is overdue for me" is the query this table exists to answer.
+  @@index([organizationId, assignedUserId, status, dueAt])
+  @@index([organizationId, status, dueAt])
+  @@index([leadId])
+  @@map("tasks")
+}
+
+enum AppointmentType {
+  SITE_VISIT
+  OFFICE_MEETING
+  ONLINE_MEETING
+  CALL
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+/// A scheduled meeting with a buyer.
+///
+/// A site visit is the single strongest predictor of a sale, which is why the
+/// property being visited is modelled rather than typed into a location field.
+model Appointment {
+  id String @id @default(uuid()) @db.Uuid
+
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  leadId String? @db.Uuid
+  lead   Lead?   @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  /// Which unit is being viewed. Null for office meetings and calls.
+  propertyId String?   @db.Uuid
+  property   Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+
+  assignedUserId String? @db.Uuid
+  assignedUser   User?   @relation("AssignedAppointments", fields: [assignedUserId], references: [id], onDelete: SetNull)
+
+  createdById String? @db.Uuid
+  createdBy   User?   @relation("CreatedAppointments", fields: [createdById], references: [id], onDelete: SetNull)
+
+  type   AppointmentType   @default(SITE_VISIT)
+  status AppointmentStatus @default(SCHEDULED)
+
+  title String
+
+  startAt DateTime
+  endAt   DateTime
+
+  /// Free text for office meetings, or a site address that is not a listed
+  /// property.
+  location   String?
+  meetingUrl String?
+
+  notes String?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  // Calendar queries are always a window over time, scoped to the org or agent.
+  @@index([organizationId, startAt])
+  @@index([organizationId, assignedUserId, startAt])
+  @@index([leadId])
+  @@map("appointments")
+}
+
+enum NotificationType {
+  LEAD_ASSIGNED
+  TASK_ASSIGNED
+  TASK_DUE
+  APPOINTMENT_SCHEDULED
+  APPOINTMENT_REMINDER
+  MENTION
+  SYSTEM
+}
+
+/// An in-app notification for one user.
+///
+/// Belongs to a user rather than an organization role: notifications are
+/// personal, and the organization is carried only so a tenant's data can be
+/// removed wholesale.
+model Notification {
+  id String @id @default(uuid()) @db.Uuid
+
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  userId String @db.Uuid
+  user   User   @relation("Notifications", fields: [userId], references: [id], onDelete: Cascade)
+
+  type  NotificationType
+  title String
+  body  String?
+
+  /// Where clicking the notification should take the user.
+  actionUrl String?
+
+  readAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  // The unread badge is read on every page load, so it must be a cheap query.
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
+  @@map("notifications")
 }

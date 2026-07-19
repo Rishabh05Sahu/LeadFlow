@@ -1,6 +1,7 @@
 import {
   LeadActivityType,
   LeadStatus,
+  NotificationType,
   UserStatus,
   type Lead,
   type Prisma,
@@ -12,6 +13,7 @@ import { createLogger } from "@/lib/logger";
 import type { OrgContext } from "@/server/auth/context";
 import { prisma } from "@/server/db/prisma";
 import { recordAudit } from "@/server/services/audit.service";
+import { notify } from "@/server/services/notification.service";
 
 import type {
   CreateLeadInput,
@@ -572,6 +574,17 @@ export async function assignLead(
       },
     });
   });
+
+  // Nobody needs telling about something they just did themselves.
+  if (assignedUserId !== null && assignedUserId !== context.userId) {
+    await notify({
+      organizationId: context.organizationId,
+      userId: assignedUserId,
+      type: NotificationType.LEAD_ASSIGNED,
+      title: "A lead was assigned to you",
+      actionUrl: `/leads/${existing.id}`,
+    });
+  }
 
   await recordAudit({
     organizationId: context.organizationId,

@@ -10,6 +10,14 @@ export default defineConfig({
   retries: process.env.CI === "true" ? 2 : 0,
   reporter: process.env.CI === "true" ? "github" : "list",
 
+  /**
+   * The 5s default is too tight for the first request against a cold server
+   * and a cold Neon endpoint: connection setup plus a deliberately slow
+   * cost-12 bcrypt comparison regularly exceeds it. Raising the floor here
+   * beats scattering per-assertion timeouts, which hide the reason.
+   */
+  expect: { timeout: 15_000 },
+
   use: {
     baseURL: BASE_URL,
     trace: "on-first-retry",

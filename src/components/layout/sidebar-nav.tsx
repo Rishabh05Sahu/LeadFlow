@@ -2,6 +2,7 @@
 
 import {
   Building2,
+  CheckSquare,
   Contact,
   Layers,
   LayoutDashboard,
@@ -24,6 +25,7 @@ import type { NavIconName, NavItem } from "@/config/navigation";
 const NAV_ICONS: Record<NavIconName, LucideIcon> = {
   dashboard: LayoutDashboard,
   leads: Contact,
+  tasks: CheckSquare,
   properties: Building2,
   projects: Layers,
   team: Users,
