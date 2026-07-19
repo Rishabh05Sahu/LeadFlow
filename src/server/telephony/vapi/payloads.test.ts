@@ -178,13 +178,56 @@ describe("parseVapiMessage — other message types", () => {
     for (const type of [
       "transcript",
       "speech-update",
-      "tool-calls",
       "conversation-update",
       "hang",
       "user-interrupted",
     ]) {
       expect(parseVapiMessage({ message: { type } }).kind).toBe("ignored");
     }
+  });
+
+  it("recognises a tool call and carries its context", () => {
+    // The assistant asking to *do* something — book a visit, search stock.
+    const parsed = parseVapiMessage({
+      message: {
+        type: "tool-calls",
+        toolCalls: [
+          {
+            id: "call_1",
+            function: { name: "book_site_visit", arguments: "{}" },
+          },
+        ],
+        call: {
+          id: "c1",
+          metadata: { organizationId: "org-1", leadId: "lead-1" },
+        },
+      },
+    });
+
+    expect(parsed.kind).toBe("tool-calls");
+    expect(parsed.organizationId).toBe("org-1");
+    expect(parsed.leadId).toBe("lead-1");
+    expect(parsed.raw).toBeDefined();
+  });
+
+  it("reads the phone number id, which is how an inbound call is attributed", () => {
+    const parsed = parseVapiMessage({
+      message: {
+        type: "end-of-call-report",
+        durationSeconds: 30,
+        phoneNumber: { id: "pn_abc" },
+        call: {
+          id: "c2",
+          type: "inboundPhoneCall",
+          customer: { number: "+919000000000" },
+        },
+      },
+    });
+
+    expect(parsed.phoneNumberId).toBe("pn_abc");
+    expect(parsed.callerNumber).toBe("+919000000000");
+    // No metadata on an inbound call, so the tenant must come from the number.
+    expect(parsed.organizationId).toBeUndefined();
   });
 
   it("ignores malformed payloads instead of throwing", () => {

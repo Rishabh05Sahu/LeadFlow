@@ -121,7 +121,7 @@ const envelopeSchema = z.object({
 });
 
 export interface ParsedVapiMessage {
-  kind: "report" | "status" | "ignored";
+  kind: "report" | "status" | "tool-calls" | "ignored";
   report?: CallReport;
   /** Organization the call belongs to, taken from metadata we set. */
   organizationId?: string;
@@ -129,6 +129,12 @@ export interface ParsedVapiMessage {
   agentId?: string;
   status?: string;
   providerCallId?: string;
+  /** The raw message, passed to the tool dispatcher. */
+  raw?: unknown;
+  /** Provider phone number id, used to attribute an inbound call. */
+  phoneNumberId?: string;
+  /** Caller's number on an inbound call. */
+  callerNumber?: string;
 }
 
 /** Reads a string from the metadata bag we attached when placing the call. */
@@ -172,6 +178,19 @@ export function parseVapiMessage(payload: unknown): ParsedVapiMessage {
       : { kind: "ignored" };
   }
 
+  if (message.type === "tool-calls") {
+    const call = (message as { call?: { metadata?: Record<string, unknown> } })
+      .call;
+
+    return {
+      kind: "tool-calls",
+      raw: message,
+      organizationId: metaString(call?.metadata, "organizationId"),
+      leadId: metaString(call?.metadata, "leadId"),
+      phoneNumberId: readPhoneNumberId(message),
+    };
+  }
+
   if (message.type !== "end-of-call-report") {
     return { kind: "ignored" };
   }
@@ -188,6 +207,8 @@ export function parseVapiMessage(payload: unknown): ParsedVapiMessage {
 
   return {
     kind: "report",
+    phoneNumberId: readPhoneNumberId(message),
+    callerNumber: data.call.customer?.number,
     organizationId: metaString(data.call.metadata, "organizationId"),
     leadId: metaString(data.call.metadata, "leadId"),
     agentId: metaString(data.call.metadata, "agentId"),
@@ -219,4 +240,29 @@ export function parseVapiMessage(payload: unknown): ParsedVapiMessage {
       outcome: outcomeFromEndedReason(endedReason, durationSeconds),
     },
   };
+}
+
+/**
+ * Reads the provider's phone number id from a message.
+ *
+ * This is how an inbound call is attributed: the caller supplies no metadata,
+ * but the number they dialled belongs to exactly one organization.
+ */
+function readPhoneNumberId(message: unknown): string | undefined {
+  if (typeof message !== "object" || message === null) {
+    return undefined;
+  }
+
+  const record = message as {
+    phoneNumber?: { id?: unknown };
+    call?: { phoneNumberId?: unknown };
+  };
+
+  if (typeof record.phoneNumber?.id === "string") {
+    return record.phoneNumber.id;
+  }
+
+  return typeof record.call?.phoneNumberId === "string"
+    ? record.call.phoneNumberId
+    : undefined;
 }

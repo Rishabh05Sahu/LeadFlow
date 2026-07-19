@@ -20,6 +20,7 @@ import type {
   LeadFilters,
   UpdateLeadInput,
 } from "@/features/lead/schemas/lead.schema";
+import { autoCallNewLead } from "@/features/call/server/auto-call.service";
 import { leadScope } from "@/features/lead/server/lead-scope";
 
 const log = createLogger("lead-service");
@@ -385,6 +386,13 @@ export async function createLead(
     entityId: lead.id,
     metadata: { name: input.name, source: input.source },
   });
+
+  // Every lead gets an immediate response. Runs after the lead has committed
+  // and never throws, so a provider outage cannot cost us the lead itself.
+  // Awaited rather than fired and forgotten: a serverless function can be
+  // frozen the moment its response is returned, which would leave a dangling
+  // request that never actually places the call.
+  await autoCallNewLead(context.organizationId, lead.id);
 
   return lead;
 }

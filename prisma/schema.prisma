@@ -89,6 +89,24 @@ model Organization {
   subscriptionPlan   SubscriptionPlan   @default(FREE)
   subscriptionStatus SubscriptionStatus @default(TRIALING)
 
+  // --- Voice AI -----------------------------------------------------------
+
+  /// The voice provider's phone number this consultancy answers on. Inbound
+  /// calls are attributed to a tenant through this, rather than by guessing
+  /// from the caller's number.
+  voicePhoneNumberId String? @unique
+
+  /// Call every new lead the moment it arrives. Off by default: dialling a
+  /// buyer automatically is a decision a consultancy has to make, not one to
+  /// inherit.
+  autoCallNewLeads Boolean @default(false)
+
+  /// Local hours between which the AI may dial, inclusive of the start and
+  /// exclusive of the end. A lead arriving at 2am waits until morning —
+  /// ringing a buyer in the night loses the deal the call was meant to win.
+  callingHoursStart Int @default(9)
+  callingHoursEnd   Int @default(20)
+
   users         User[]
   invitations   Invitation[]
   auditLogs     AuditLog[]
