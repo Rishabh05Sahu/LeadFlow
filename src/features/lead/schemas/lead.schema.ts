@@ -1,0 +1,140 @@
+import {
+  LeadPriority,
+  LeadPurpose,
+  LeadSource,
+  LeadStatus,
+  LeadTimeline,
+  PropertyType,
+} from "@prisma/client";
+import { z } from "zod";
+
+/** Highest budget accepted: ₹10,000 crore. Guards against a mistyped figure. */
+const MAX_BUDGET = 100_000_000_000;
+
+const optionalText = (max: number) => z.string().trim().max(max).optional();
+
+/**
+ * Phone numbers are stored as entered.
+ *
+ * Consultancies record numbers with country codes, spaces and hyphens, and
+ * receive them from portals in inconsistent shapes. Rejecting anything that
+ * isn't E.164 would block real leads; the digit-count floor catches typos
+ * without pretending to validate reachability.
+ */
+const phoneSchema = z
+  .string()
+  .trim()
+  .min(1, "Phone number is required.")
+  .max(32, "Phone number is too long.")
+  .refine(
+    (value) => (value.match(/\d/g) ?? []).length >= 7,
+    "Enter a valid phone number.",
+  );
+
+const budgetSchema = z
+  .number()
+  .int("Enter a whole rupee amount.")
+  .nonnegative("Budget cannot be negative.")
+  .max(MAX_BUDGET, "That budget looks too large — check the amount.")
+  .optional();
+
+export const leadBaseSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "Enter the lead's name.")
+    .max(120, "Name must be at most 120 characters."),
+  phone: phoneSchema,
+  email: z
+    .union([z.literal(""), z.string().trim().email("Enter a valid email.")])
+    .optional(),
+
+  budgetMin: budgetSchema,
+  budgetMax: budgetSchema,
+
+  preferredLocation: optionalText(200),
+  city: optionalText(100),
+
+  propertyType: z.nativeEnum(PropertyType).optional(),
+  configuration: optionalText(50),
+  purpose: z.nativeEnum(LeadPurpose).optional(),
+  timeline: z.nativeEnum(LeadTimeline).optional(),
+  loanRequired: z.boolean().optional(),
+
+  // No .default() and no .coerce: either makes the parsed output type differ
+  // from the input type, which breaks the resolver contract useForm expects.
+  // The form always supplies these, so a default would never be reached.
+  source: z.nativeEnum(LeadSource),
+  priority: z.nativeEnum(LeadPriority),
+
+  notes: optionalText(5000),
+  /** Empty string means unassigned; a uuid assigns to that member. */
+  assignedUserId: z.union([z.literal(""), z.string().uuid()]).optional(),
+  nextFollowUpAt: z.date().optional(),
+});
+
+/** A budget range must not be inverted. */
+const budgetRangeIsOrdered = (data: {
+  budgetMin?: number | undefined;
+  budgetMax?: number | undefined;
+}) =>
+  data.budgetMin === undefined ||
+  data.budgetMax === undefined ||
+  data.budgetMin <= data.budgetMax;
+
+export const createLeadSchema = leadBaseSchema.refine(budgetRangeIsOrdered, {
+  message: "Minimum budget cannot exceed the maximum.",
+  path: ["budgetMax"],
+});
+
+export type CreateLeadInput = z.infer<typeof createLeadSchema>;
+
+export const updateLeadSchema = leadBaseSchema
+  .extend({ id: z.string().uuid() })
+  .refine(budgetRangeIsOrdered, {
+    message: "Minimum budget cannot exceed the maximum.",
+    path: ["budgetMax"],
+  });
+
+export type UpdateLeadInput = z.infer<typeof updateLeadSchema>;
+
+/**
+ * Closing a lead as lost requires a reason, because "why do we lose deals" is
+ * the question the analytics module exists to answer.
+ */
+export const changeLeadStatusSchema = z
+  .object({
+    id: z.string().uuid(),
+    status: z.nativeEnum(LeadStatus),
+    lostReason: optionalText(500),
+  })
+  .refine(
+    (data) =>
+      data.status !== LeadStatus.CLOSED_LOST ||
+      (data.lostReason !== undefined && data.lostReason.length > 0),
+    {
+      message: "Add a reason so lost deals can be analysed.",
+      path: ["lostReason"],
+    },
+  );
+
+export type ChangeLeadStatusInput = z.infer<typeof changeLeadStatusSchema>;
+
+export const assignLeadSchema = z.object({
+  id: z.string().uuid(),
+  assignedUserId: z.union([z.literal(""), z.string().uuid()]),
+});
+
+export const deleteLeadSchema = z.object({ id: z.string().uuid() });
+
+/** Filters for the lead list. Every field is optional and safe to omit. */
+export const leadFiltersSchema = z.object({
+  search: optionalText(100),
+  status: z.nativeEnum(LeadStatus).optional(),
+  priority: z.nativeEnum(LeadPriority).optional(),
+  source: z.nativeEnum(LeadSource).optional(),
+  assignedUserId: z.string().uuid().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+});
+
+export type LeadFilters = z.infer<typeof leadFiltersSchema>;

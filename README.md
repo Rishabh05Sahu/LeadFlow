@@ -2,9 +2,9 @@
 
 The AI sales operating system for real estate consultancies.
 
-> **Status: Phase 1 (foundation).** Authentication, multi-tenancy, RBAC, team
-> invitations and the application shell are built and tested. Leads, properties, pipeline, AI and
-> the remaining modules are not yet implemented — see [Roadmap](#roadmap).
+> **Status: Phase 2 in progress.** Authentication, multi-tenancy, RBAC, team
+> invitations and lead management are built and tested. Properties, AI, voice
+> and the remaining modules are not yet implemented — see [Roadmap](#roadmap).
 
 ## Requirements
 
@@ -81,6 +81,16 @@ organization id from the client.
 the session token's claims, so a revoked role or a suspended account takes
 effect immediately instead of whenever the token expires.
 
+### Lead visibility
+
+Leads carry a second scope on top of the tenant one. A role without
+`lead:read_all` — a sales executive — sees only the leads assigned to them.
+
+Every read path composes `leadScope()` rather than writing its own filter, so
+there is one place to get the rule right and one place to audit it. Navigating
+straight to another agent's lead URL returns not-found, because the restriction
+lives in the query rather than in the rendering.
+
 ### Authorization
 
 `src/lib/auth/permissions.ts` holds the role → permission matrix, and it is the
@@ -132,7 +142,8 @@ Phase 1 is partially complete. Remaining work, in order:
 | 1     | Auth, organizations, users, RBAC, app shell, theme, settings | ✅ Done        |
 | 1     | Team invitations and member management                       | ✅ Done        |
 | 1     | Onboarding wizard, branding upload                           | ⬜ Deferred    |
-| 2     | Leads, properties, projects, tags, custom fields             | ⬜ Not started |
+| 2     | Leads: capture, pipeline, assignment, activity history       | ✅ Done        |
+| 2     | Properties, projects, tags, custom fields                    | ⬜ Next        |
 | 3     | Pipeline, tasks, appointments, notifications, search         | ⬜ Not started |
 | 4     | Knowledge base, AI chat, recommendations, conversations      | ⬜ Not started |
 | 5     | Automation engine, analytics, reports, exports               | ⬜ Not started |

@@ -92,6 +92,7 @@ model Organization {
   users       User[]
   invitations Invitation[]
   auditLogs   AuditLog[]
+  leads       Lead[]
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -124,10 +125,12 @@ model User {
 
   lastLoginAt DateTime?
 
-  accounts    Account[]
-  sessions    Session[]
-  auditLogs   AuditLog[]
-  invitesSent Invitation[] @relation("InvitedBy")
+  accounts       Account[]
+  sessions       Session[]
+  auditLogs      AuditLog[]
+  invitesSent    Invitation[]   @relation("InvitedBy")
+  assignedLeads  Lead[]         @relation("AssignedLeads")
+  leadActivities LeadActivity[] @relation("LeadActivities")
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -186,7 +189,7 @@ model AuditLog {
   actor   User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
 
   /// Dotted verb, e.g. "lead.created", "settings.updated".
-  action String
+  action     String
   /// Model name of the affected record, e.g. "Lead".
   entityType String
   entityId   String? @db.Uuid
@@ -261,4 +264,179 @@ model VerificationToken {
 
   @@unique([identifier, token])
   @@map("verification_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// Leads
+// ---------------------------------------------------------------------------
+
+/// Pipeline stages, in the order a deal moves through them. `order` in the UI
+/// comes from this declaration order, so new stages must be inserted in place
+/// rather than appended.
+enum LeadStatus {
+  NEW
+  QUALIFIED
+  PROPERTY_SHARED
+  SITE_VISIT_SCHEDULED
+  SITE_VISIT_COMPLETED
+  NEGOTIATION
+  TOKEN_PAID
+  DOCUMENTATION
+  REGISTRATION
+  CLOSED_WON
+  CLOSED_LOST
+}
+
+enum LeadPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum PropertyType {
+  APARTMENT
+  VILLA
+  PLOT
+  COMMERCIAL
+  OFFICE
+  RETAIL
+}
+
+/// Whether the buyer intends to live in the property or hold it as an asset.
+enum LeadPurpose {
+  END_USE
+  INVESTMENT
+}
+
+enum LeadTimeline {
+  IMMEDIATE
+  WITHIN_3_MONTHS
+  WITHIN_6_MONTHS
+  BEYOND_6_MONTHS
+  JUST_EXPLORING
+}
+
+/// Where the lead came from. Mirrors the channels a consultancy actually runs:
+/// portals, paid social, and the walk-ins and referrals that still close best.
+enum LeadSource {
+  WEBSITE
+  FACEBOOK
+  GOOGLE
+  MAGICBRICKS
+  NINETYNINE_ACRES
+  HOUSING
+  WALK_IN
+  REFERRAL
+  PHONE
+  WHATSAPP
+  IMPORT
+  OTHER
+}
+
+model Lead {
+  id String @id @default(uuid()) @db.Uuid
+
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  /// Null when nobody owns the lead yet. Set to null rather than cascading if
+  /// the agent leaves, so the lead survives and can be reassigned.
+  assignedUserId String? @db.Uuid
+  assignedUser   User?   @relation("AssignedLeads", fields: [assignedUserId], references: [id], onDelete: SetNull)
+
+  name  String
+  phone String
+  email String?
+
+  /// Budget as an inclusive range in whole rupees. Buyers quote a band, not a
+  /// figure. BigInt because a commercial budget overflows a 32-bit int, and
+  /// paise are meaningless at this scale.
+  budgetMin BigInt?
+  budgetMax BigInt?
+
+  /// Free text, as captured. Normalising Indian localities is a project of its
+  /// own, and a telecaller types what the buyer said.
+  preferredLocation String?
+  city              String?
+
+  propertyType  PropertyType?
+  /// e.g. "3BHK". Free text: configurations vary by builder and city.
+  configuration String?
+  purpose       LeadPurpose?
+  timeline      LeadTimeline?
+  loanRequired  Boolean?
+
+  source   LeadSource   @default(OTHER)
+  status   LeadStatus   @default(NEW)
+  priority LeadPriority @default(MEDIUM)
+
+  /// 0–100. Null until scored. `scoreReason` carries the explanation so an AI
+  /// score is auditable rather than an unexplained number.
+  score       Int?
+  scoreReason String?
+
+  notes String?
+
+  lastContactedAt DateTime?
+  nextFollowUpAt  DateTime?
+  /// Set when the lead reaches CLOSED_WON or CLOSED_LOST.
+  closedAt        DateTime?
+  /// Required when CLOSED_LOST, so lost-reason analytics are possible.
+  lostReason      String?
+
+  activities LeadActivity[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  // Every list query filters by organization first, then by one of these.
+  @@index([organizationId, deletedAt])
+  @@index([organizationId, status])
+  @@index([organizationId, assignedUserId])
+  @@index([organizationId, nextFollowUpAt])
+  @@index([organizationId, createdAt])
+  @@index([organizationId, phone])
+  @@map("leads")
+}
+
+/// What kind of thing happened to a lead. Kept coarse: the detail lives in
+/// `metadata` so adding a new activity shape does not require a migration.
+enum LeadActivityType {
+  CREATED
+  STATUS_CHANGED
+  ASSIGNED
+  NOTE_ADDED
+  CONTACTED
+  UPDATED
+}
+
+/// Append-only timeline for a lead.
+///
+/// Distinct from AuditLog: that records administrative actions for compliance,
+/// this is the sales history an agent reads before picking up the phone.
+model LeadActivity {
+  id String @id @default(uuid()) @db.Uuid
+
+  organizationId String @db.Uuid
+
+  leadId String @db.Uuid
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  /// Null when the system generated the entry.
+  actorId String? @db.Uuid
+  actor   User?   @relation("LeadActivities", fields: [actorId], references: [id], onDelete: SetNull)
+
+  type     LeadActivityType
+  /// Human-readable summary, written at the time so it stays accurate even if
+  /// the referenced records later change.
+  summary  String
+  metadata Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([leadId, createdAt])
+  @@index([organizationId, createdAt])
+  @@map("lead_activities")
 }

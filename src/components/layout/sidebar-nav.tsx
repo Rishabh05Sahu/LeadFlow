@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Contact,
   LayoutDashboard,
   Settings,
   Users,
@@ -20,6 +21,7 @@ import type { NavIconName, NavItem } from "@/config/navigation";
  */
 const NAV_ICONS: Record<NavIconName, LucideIcon> = {
   dashboard: LayoutDashboard,
+  leads: Contact,
   team: Users,
   settings: Settings,
 };

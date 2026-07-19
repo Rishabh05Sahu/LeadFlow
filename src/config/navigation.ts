@@ -6,7 +6,7 @@ import type { Permission } from "@/lib/auth/permissions";
  * boundary — so items carry an icon *name* and the client component resolves
  * it to a component.
  */
-export type NavIconName = "dashboard" | "team" | "settings";
+export type NavIconName = "dashboard" | "leads" | "team" | "settings";
 
 export interface NavItem {
   label: string;
@@ -32,6 +32,12 @@ export const PRIMARY_NAV: readonly NavItem[] = [
     label: "Dashboard",
     href: "/dashboard",
     icon: "dashboard",
+  },
+  {
+    label: "Leads",
+    href: "/leads",
+    icon: "leads",
+    permission: "lead:read",
   },
   {
     label: "Team",
