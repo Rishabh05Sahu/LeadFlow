@@ -2,8 +2,8 @@
 
 The AI sales operating system for real estate consultancies.
 
-> **Status: Phase 1 (foundation).** Authentication, multi-tenancy, RBAC and the
-> application shell are built and tested. Leads, properties, pipeline, AI and
+> **Status: Phase 1 (foundation).** Authentication, multi-tenancy, RBAC, team
+> invitations and the application shell are built and tested. Leads, properties, pipeline, AI and
 > the remaining modules are not yet implemented — see [Roadmap](#roadmap).
 
 ## Requirements
@@ -18,7 +18,7 @@ The AI sales operating system for real estate consultancies.
 pnpm install
 cp .env.example .env      # then fill in DATABASE_URL, DIRECT_URL, AUTH_SECRET
 pnpm db:deploy            # apply migrations
-pnpm db:seed              # optional: one org with a user at every role
+pnpm db:seed              # optional: two orgs, one with a user at every role
 pnpm dev
 ```
 
@@ -120,19 +120,23 @@ scattered across shared folders by file type.
 The permission matrix is tested exhaustively: least-privilege expectations for
 every role are asserted, so a careless widening of access fails CI.
 
+The seed creates a _second_ organization. Isolation is asserted against it —
+a single-tenant database cannot prove that scoping works.
+
 ## Roadmap
 
 Phase 1 is partially complete. Remaining work, in order:
 
-| Phase | Scope                                                         | Status         |
-| ----- | ------------------------------------------------------------- | -------------- |
-| 1     | Auth, organizations, users, RBAC, app shell, theme, settings   | ✅ Done        |
-| 1     | Onboarding wizard, team invitations, branding upload           | ⬜ Next        |
-| 2     | Leads, properties, projects, tags, custom fields               | ⬜ Not started |
-| 3     | Pipeline, tasks, appointments, notifications, search           | ⬜ Not started |
-| 4     | Knowledge base, AI chat, recommendations, conversations        | ⬜ Not started |
-| 5     | Automation engine, analytics, reports, exports                 | ⬜ Not started |
-| 6     | Voice AI, WhatsApp, calendar, email, billing                   | ⬜ Not started |
+| Phase | Scope                                                        | Status         |
+| ----- | ------------------------------------------------------------ | -------------- |
+| 1     | Auth, organizations, users, RBAC, app shell, theme, settings | ✅ Done        |
+| 1     | Team invitations and member management                       | ✅ Done        |
+| 1     | Onboarding wizard, branding upload                           | ⬜ Deferred    |
+| 2     | Leads, properties, projects, tags, custom fields             | ⬜ Not started |
+| 3     | Pipeline, tasks, appointments, notifications, search         | ⬜ Not started |
+| 4     | Knowledge base, AI chat, recommendations, conversations      | ⬜ Not started |
+| 5     | Automation engine, analytics, reports, exports               | ⬜ Not started |
+| 6     | Voice AI, WhatsApp, calendar, email, billing                 | ⬜ Not started |
 
 ## Deployment
 

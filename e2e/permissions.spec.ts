@@ -140,13 +140,18 @@ test.describe("team visibility", () => {
     await signIn(page, USERS.manager);
     await page.goto("/team");
 
-    // Every row must belong to the caller's own tenant.
-    const rows = page.locator("tbody tr");
-    const count = await rows.count();
-    expect(count).toBe(Object.keys(USERS).length + 1); // + reception
+    // Own tenant is visible...
+    await expect(page.getByText(USERS.admin)).toBeVisible();
 
-    for (const email of Object.values(USERS)) {
-      await expect(page.getByText(email)).toBeVisible();
+    // ...and the separately seeded tenant is not, at all. A row count would
+    // not prove this: it passes trivially whenever the totals happen to agree.
+    for (const outsider of ["admin@meridian.test", "sales@meridian.test"]) {
+      await expect(page.getByText(outsider)).toHaveCount(0);
     }
+
+    // No row belongs to the other organization.
+    const rows = page.locator("tbody tr");
+    await expect(rows.filter({ hasText: "@meridian.test" })).toHaveCount(0);
+    expect(await rows.count()).toBeGreaterThan(0);
   });
 });

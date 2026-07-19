@@ -178,7 +178,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   [UserRole.VIEWER]: "Viewer",
 };
 
-/** Roles an existing member may hand out when inviting someone. */
+/** Roles that can exist inside an organization, most privileged first. */
 export const ASSIGNABLE_ROLES: readonly UserRole[] = [
   UserRole.ORG_ADMIN,
   UserRole.SALES_MANAGER,
@@ -186,3 +186,51 @@ export const ASSIGNABLE_ROLES: readonly UserRole[] = [
   UserRole.RECEPTIONIST,
   UserRole.VIEWER,
 ];
+
+/**
+ * Seniority ranking. Higher is more privileged.
+ *
+ * Permissions answer "may this role do X"; rank answers "may this role do X
+ * *to that person*". Both are needed: `user:invite` alone would let a sales
+ * manager invite an admin and inherit more authority than they hold.
+ */
+const ROLE_RANK: Record<UserRole, number> = {
+  [UserRole.PLATFORM_OWNER]: 100,
+  [UserRole.ORG_ADMIN]: 50,
+  [UserRole.SALES_MANAGER]: 40,
+  [UserRole.SALES_EXECUTIVE]: 30,
+  [UserRole.RECEPTIONIST]: 20,
+  [UserRole.VIEWER]: 10,
+};
+
+/**
+ * Whether `actor` may grant `target` to somebody.
+ *
+ * A role may only hand out authority it already holds — never more. Equal rank
+ * is allowed so an admin can appoint a second admin, which is what keeps an
+ * organization from being locked to one person.
+ */
+export function canAssignRole(actor: UserRole, target: UserRole): boolean {
+  // Platform owner is never assignable through the organization UI; it exists
+  // above the tenant and is granted out of band.
+  if (target === UserRole.PLATFORM_OWNER) {
+    return false;
+  }
+
+  return ROLE_RANK[actor] >= ROLE_RANK[target];
+}
+
+/**
+ * Whether `actor` may modify or remove a member holding `target`.
+ *
+ * Strictly greater than: peers cannot demote or remove each other, so two
+ * admins cannot race to lock one another out.
+ */
+export function canManageMember(actor: UserRole, target: UserRole): boolean {
+  return ROLE_RANK[actor] > ROLE_RANK[target];
+}
+
+/** Roles `actor` is permitted to choose from when inviting. */
+export function assignableRolesFor(actor: UserRole): readonly UserRole[] {
+  return ASSIGNABLE_ROLES.filter((role) => canAssignRole(actor, role));
+}

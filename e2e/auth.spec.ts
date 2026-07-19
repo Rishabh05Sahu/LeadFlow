@@ -11,9 +11,7 @@ test.describe("route protection", () => {
     await page.goto("/dashboard");
 
     await expect(page).toHaveURL(/\/sign-in/);
-    await expect(
-      page.getByRole("heading", { name: "Sign in" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   });
 
   test("preserves the requested page as a callback URL", async ({ page }) => {

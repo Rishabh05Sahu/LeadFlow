@@ -16,11 +16,48 @@ import "dotenv/config";
 const SEED_PASSWORD = "leadflow123";
 const ORGANIZATION_SLUG = "skyline-realty";
 
+/**
+ * A second, unrelated tenant.
+ *
+ * Its only purpose is to make cross-tenant leakage detectable: if any of its
+ * members ever appear inside Skyline Realty's workspace, organization scoping
+ * has failed. A single-tenant database cannot prove isolation.
+ */
+const RIVAL_SLUG = "meridian-estates";
+const RIVAL_MEMBERS = [
+  {
+    email: "admin@meridian.test",
+    name: "Kavita Desai",
+    role: UserRole.ORG_ADMIN,
+  },
+  {
+    email: "sales@meridian.test",
+    name: "Arjun Menon",
+    role: UserRole.SALES_EXECUTIVE,
+  },
+] as const;
+
 const MEMBERS = [
-  { email: "admin@skyline.test", name: "Priya Sharma", role: UserRole.ORG_ADMIN },
-  { email: "manager@skyline.test", name: "Rahul Verma", role: UserRole.SALES_MANAGER },
-  { email: "sales@skyline.test", name: "Anjali Nair", role: UserRole.SALES_EXECUTIVE },
-  { email: "reception@skyline.test", name: "Vikram Rao", role: UserRole.RECEPTIONIST },
+  {
+    email: "admin@skyline.test",
+    name: "Priya Sharma",
+    role: UserRole.ORG_ADMIN,
+  },
+  {
+    email: "manager@skyline.test",
+    name: "Rahul Verma",
+    role: UserRole.SALES_MANAGER,
+  },
+  {
+    email: "sales@skyline.test",
+    name: "Anjali Nair",
+    role: UserRole.SALES_EXECUTIVE,
+  },
+  {
+    email: "reception@skyline.test",
+    name: "Vikram Rao",
+    role: UserRole.RECEPTIONIST,
+  },
   { email: "viewer@skyline.test", name: "Meera Iyer", role: UserRole.VIEWER },
 ] as const;
 
@@ -70,10 +107,38 @@ async function main(): Promise<void> {
       });
     }
 
+    const rival = await prisma.organization.upsert({
+      where: { slug: RIVAL_SLUG },
+      update: {},
+      create: {
+        name: "Meridian Estates",
+        slug: RIVAL_SLUG,
+        email: "hello@meridian.test",
+      },
+      select: { id: true, name: true },
+    });
+
+    for (const member of RIVAL_MEMBERS) {
+      await prisma.user.upsert({
+        where: { email: member.email },
+        update: { role: member.role, status: UserStatus.ACTIVE },
+        create: {
+          email: member.email,
+          name: member.name,
+          passwordHash,
+          role: member.role,
+          status: UserStatus.ACTIVE,
+          organizationId: rival.id,
+        },
+      });
+    }
+
     process.stdout.write(
       `Seeded "${organization.name}" with ${MEMBERS.length} members.\n` +
         `Sign in as any of:\n` +
-        MEMBERS.map((m) => `  ${m.email} / ${SEED_PASSWORD}\n`).join(""),
+        MEMBERS.map((m) => `  ${m.email} / ${SEED_PASSWORD}\n`).join("") +
+        `\nAlso seeded "${rival.name}" (${RIVAL_MEMBERS.length} members) as a\n` +
+        `separate tenant, so cross-organization leakage is detectable.\n`,
     );
   } finally {
     await prisma.$disconnect();
