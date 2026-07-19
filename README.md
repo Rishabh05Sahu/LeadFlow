@@ -150,6 +150,26 @@ Phase 1 is partially complete. Remaining work, in order:
 | 5     | Automation engine, analytics, reports, exports               | ⬜ Not started |
 | 6     | Voice AI, WhatsApp, calendar, email, billing                 | ⬜ Not started |
 
+## Voice calls
+
+Calls work without any provider: an agent dials from a handset and logs the
+outcome, which schedules the follow-up. Connecting Vapi adds dialling from the
+app plus automatic transcripts, recordings and summaries.
+
+Set the four `VAPI_*` variables (see `.env.example`), then point the
+assistant's Server URL at `/api/webhooks/vapi`.
+
+**Configure the webhook secret as an explicit header**, not `server.secret`.
+Vapi accepts `server.secret` with a 200 and silently discards it, so
+deliveries arrive unauthenticated and are rejected. Always read the assistant
+config back and confirm `server.headers` persisted.
+
+Provider credentials are currently deployment-level rather than
+per-organization. That suits a single consultancy or a pilot; a multi-tenant
+rollout needs per-organization credentials held encrypted against the
+organization, and inbound calls additionally need per-organization number
+mapping before they can be attributed to a tenant.
+
 ## Deployment
 
 | Concern  | Target           |
