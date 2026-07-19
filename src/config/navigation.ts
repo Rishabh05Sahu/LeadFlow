@@ -10,6 +10,7 @@ export type NavIconName =
   | "dashboard"
   | "leads"
   | "tasks"
+  | "appointments"
   | "properties"
   | "projects"
   | "team"
@@ -51,6 +52,12 @@ export const PRIMARY_NAV: readonly NavItem[] = [
     href: "/tasks",
     icon: "tasks",
     permission: "task:read",
+  },
+  {
+    label: "Appointments",
+    href: "/appointments",
+    icon: "appointments",
+    permission: "appointment:read",
   },
   {
     label: "Properties",

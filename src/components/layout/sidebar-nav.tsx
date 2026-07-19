@@ -2,6 +2,7 @@
 
 import {
   Building2,
+  CalendarDays,
   CheckSquare,
   Contact,
   Layers,
@@ -26,6 +27,7 @@ const NAV_ICONS: Record<NavIconName, LucideIcon> = {
   dashboard: LayoutDashboard,
   leads: Contact,
   tasks: CheckSquare,
+  appointments: CalendarDays,
   properties: Building2,
   projects: Layers,
   team: Users,
