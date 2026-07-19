@@ -20,10 +20,19 @@ function unique(label: string): string {
   return `E2E ${label} ${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 }
 
-/** A `datetime-local` value on a fixed future day, to avoid clashing runs. */
+/**
+ * A `datetime-local` value far in the future, on a day unique to this run.
+ *
+ * Bookings persist between runs, so a fixed day would eventually collide with
+ * an earlier run's appointment and trip the double-booking guard.
+ */
+// Inside the schedule's default 30-day window, but on a day unique to this
+// run so repeated runs cannot collide with their own earlier bookings.
+const RUN_DAY_OFFSET = 2 + Math.floor(Math.random() * 25);
+
 function slot(hourOffset: number): string {
   const date = new Date();
-  date.setDate(date.getDate() + 14);
+  date.setDate(date.getDate() + RUN_DAY_OFFSET);
   date.setHours(9 + hourOffset, 0, 0, 0);
   const offset = date.getTimezoneOffset() * 60_000;
   return new Date(date.getTime() - offset).toISOString().slice(0, 16);

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { GlobalSearch } from "@/components/layout/global-search";
 import { MobileNav } from "@/components/layout/mobile-nav";
 import { SidebarNav } from "@/components/layout/sidebar-nav";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
@@ -47,6 +48,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <MobileNav items={navItems} />
 
           <div className="ml-auto flex items-center gap-1">
+            <GlobalSearch />
             <NotificationBell
               notifications={notifications}
               unreadCount={unreadCount}

@@ -127,8 +127,14 @@ export async function listTasks(
         lead: { select: { name: true } },
       },
       // Soonest first, with undated tasks last: an undated task is not urgent,
-      // but it should not vanish either.
-      orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }, { id: "asc" }],
+      // but it should not vanish either. Within the undated group, newest
+      // first — ordering those by id buries a task the moment it is created,
+      // which is the opposite of what adding one is for.
+      orderBy: [
+        { dueAt: { sort: "asc", nulls: "last" } },
+        { createdAt: "desc" },
+        { id: "asc" },
+      ],
       skip: (page - 1) * TASKS_PER_PAGE,
       take: TASKS_PER_PAGE,
     }),

@@ -4,10 +4,20 @@ const BASE_URL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 
 export default defineConfig({
   testDir: "./e2e",
-  fullyParallel: true,
+  // Serial, deliberately. These specs run against one shared database with a
+  // fixed set of seeded users, so parallel workers genuinely interfere: two
+  // tests booking the same agent collide with the double-booking guard, and a
+  // burst of notifications can push an expected one out of the recent list.
+  // The contention is real rather than an artefact, so the suite is serialised
+  // instead of being made to tolerate it.
+  fullyParallel: false,
+  workers: 1,
   // Fail the build if a `test.only` was committed.
   forbidOnly: process.env.CI === "true",
-  retries: process.env.CI === "true" ? 2 : 0,
+  // One retry locally too. Against a shared Neon endpoint a long serial run
+  // occasionally sees a single request stall past the timeout — environmental
+  // rather than a defect, and cheaper to retry than to pad every timeout.
+  retries: process.env.CI === "true" ? 2 : 1,
   reporter: process.env.CI === "true" ? "github" : "list",
 
   /**
