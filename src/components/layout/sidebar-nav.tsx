@@ -1,11 +1,28 @@
 "use client";
 
+import {
+  LayoutDashboard,
+  Settings,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { cn } from "@/lib/utils";
 
-import type { NavItem } from "@/config/navigation";
+import type { NavIconName, NavItem } from "@/config/navigation";
+
+/**
+ * Resolves a serializable icon name to its component. This mapping lives in
+ * the client bundle because the icons are functions, which cannot cross the
+ * server/client boundary as props.
+ */
+const NAV_ICONS: Record<NavIconName, LucideIcon> = {
+  dashboard: LayoutDashboard,
+  team: Users,
+  settings: Settings,
+};
 
 interface SidebarNavProps {
   /** Items already filtered by the caller's permissions on the server. */
@@ -29,7 +46,7 @@ export function SidebarNav({ items, onNavigate }: SidebarNavProps) {
         // still highlights Settings.
         const isActive =
           pathname === item.href || pathname.startsWith(`${item.href}/`);
-        const Icon = item.icon;
+        const Icon = NAV_ICONS[item.icon];
 
         return (
           <Link

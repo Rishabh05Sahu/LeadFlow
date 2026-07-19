@@ -46,7 +46,9 @@ describe("least privilege", () => {
   it("limits a sales executive to their own leads", () => {
     expect(hasPermission(UserRole.SALES_EXECUTIVE, "lead:read")).toBe(true);
     // The distinction that keeps one executive out of another's pipeline.
-    expect(hasPermission(UserRole.SALES_EXECUTIVE, "lead:read_all")).toBe(false);
+    expect(hasPermission(UserRole.SALES_EXECUTIVE, "lead:read_all")).toBe(
+      false,
+    );
   });
 
   it("stops a sales executive from deleting or exporting leads", () => {

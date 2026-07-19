@@ -45,6 +45,9 @@ export async function recordAudit(entry: AuditEntry): Promise<void> {
       },
     });
   } catch (error) {
-    log.error({ err: error, action: entry.action }, "failed to write audit log");
+    log.error(
+      { err: error, action: entry.action },
+      "failed to write audit log",
+    );
   }
 }

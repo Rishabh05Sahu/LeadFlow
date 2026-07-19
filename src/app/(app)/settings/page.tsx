@@ -27,10 +27,7 @@ export default async function SettingsPage() {
 
   return (
     <>
-      <PageHeader
-        title="Settings"
-        description="Your organization profile."
-      />
+      <PageHeader title="Settings" description="Your organization profile." />
 
       {!canEdit && (
         <Alert className="mb-6">

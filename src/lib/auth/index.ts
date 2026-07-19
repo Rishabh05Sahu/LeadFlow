@@ -131,7 +131,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         return "/sign-in?error=NoAccount";
       }
 
-      if (existing.deletedAt !== null || existing.status !== UserStatus.ACTIVE) {
+      if (
+        existing.deletedAt !== null ||
+        existing.status !== UserStatus.ACTIVE
+      ) {
         return "/sign-in?error=AccountInactive";
       }
 

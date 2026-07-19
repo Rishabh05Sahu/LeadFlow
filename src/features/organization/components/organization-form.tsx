@@ -65,7 +65,13 @@ export function OrganizationForm({
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+      {/* noValidate: Zod owns validation, so the browser's native bubbles do
+          not preempt our inline, accessible messages. */}
+      <form
+        noValidate
+        onSubmit={form.handleSubmit(onSubmit)}
+        className="space-y-6"
+      >
         <FormField
           control={form.control}
           name="name"
@@ -151,9 +157,7 @@ export function OrganizationForm({
                 <FormControl>
                   <Input {...field} disabled={!canEdit || isSubmitting} />
                 </FormControl>
-                <FormDescription>
-                  IANA name, e.g. Asia/Kolkata.
-                </FormDescription>
+                <FormDescription>IANA name, e.g. Asia/Kolkata.</FormDescription>
                 <FormMessage />
               </FormItem>
             )}

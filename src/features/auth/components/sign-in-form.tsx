@@ -82,7 +82,13 @@ export function SignInForm() {
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
+      {/* noValidate: Zod owns validation, so the browser's native bubbles do
+          not preempt our inline, accessible messages. */}
+      <form
+        noValidate
+        onSubmit={form.handleSubmit(onSubmit)}
+        className="space-y-5"
+      >
         {providerError !== null && (
           <p
             role="alert"

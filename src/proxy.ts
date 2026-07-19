@@ -31,7 +31,12 @@ function matches(pathname: string, routes: readonly string[]): boolean {
  */
 export default auth((request) => {
   const { pathname } = request.nextUrl;
-  const isSignedIn = request.auth !== null;
+
+  // Checked for a *present user*, not merely a non-null session. Auth.js sets
+  // `auth` to null when signed out but leaves it undefined if session
+  // resolution throws, and `undefined !== null` would have treated an errored
+  // session as authenticated — failing open on the route guard.
+  const isSignedIn = request.auth?.user != null;
 
   if (isSignedIn && matches(pathname, AUTH_ROUTES)) {
     return NextResponse.redirect(new URL("/dashboard", request.nextUrl));

@@ -92,6 +92,10 @@ jobs:
       - name: Apply database schema
         run: pnpm db:deploy
 
+      - name: Seed test data
+        # The permission specs sign in as each seeded role.
+        run: pnpm db:seed
+
       - name: Install Playwright browsers
         run: pnpm exec playwright install --with-deps chromium
 

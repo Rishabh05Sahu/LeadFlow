@@ -1,11 +1,17 @@
-import { LayoutDashboard, Settings, Users, type LucideIcon } from "lucide-react";
-
 import type { Permission } from "@/lib/auth/permissions";
+
+/**
+ * Icon identifiers. Navigation is filtered on the server and rendered by a
+ * client component, and React cannot serialize a function across that
+ * boundary — so items carry an icon *name* and the client component resolves
+ * it to a component.
+ */
+export type NavIconName = "dashboard" | "team" | "settings";
 
 export interface NavItem {
   label: string;
   href: string;
-  icon: LucideIcon;
+  icon: NavIconName;
   /** Permission required to see the item. Undefined means always visible. */
   permission?: Permission;
 }
@@ -25,18 +31,18 @@ export const PRIMARY_NAV: readonly NavItem[] = [
   {
     label: "Dashboard",
     href: "/dashboard",
-    icon: LayoutDashboard,
+    icon: "dashboard",
   },
   {
     label: "Team",
     href: "/team",
-    icon: Users,
+    icon: "team",
     permission: "user:read",
   },
   {
     label: "Settings",
     href: "/settings",
-    icon: Settings,
+    icon: "settings",
     permission: "settings:read",
   },
 ];

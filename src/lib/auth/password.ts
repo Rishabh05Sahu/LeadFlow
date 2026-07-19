@@ -35,4 +35,5 @@ export async function verifyPassword(
  * hash: bcrypt short-circuits on malformed input, which would reintroduce the
  * timing difference this exists to hide.
  */
-const DUMMY_HASH = "$2b$12$8quGiitGIAHFCaiDx87z9.iQjaongc/vuwngSoKTUbqmKhb6wLB4e";
+const DUMMY_HASH =
+  "$2b$12$8quGiitGIAHFCaiDx87z9.iQjaongc/vuwngSoKTUbqmKhb6wLB4e";

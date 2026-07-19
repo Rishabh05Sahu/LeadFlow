@@ -20,7 +20,9 @@ export default function SignUpPage() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-xl">Create your workspace</CardTitle>
+        <CardTitle asChild className="text-xl">
+          <h1>Create your workspace</h1>
+        </CardTitle>
         <CardDescription>
           Set up your consultancy in under a minute. No card required.
         </CardDescription>

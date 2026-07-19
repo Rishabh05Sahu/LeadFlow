@@ -73,9 +73,7 @@ export async function withErrorHandling<TData>(
       );
 
       const fieldErrors =
-        "fieldErrors" in error
-          ? (error.fieldErrors as FieldErrors)
-          : undefined;
+        "fieldErrors" in error ? (error.fieldErrors as FieldErrors) : undefined;
 
       return fail(error.message, error.code, fieldErrors);
     }

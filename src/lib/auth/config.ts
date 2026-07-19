@@ -34,6 +34,19 @@ function readRole(value: unknown): UserRole {
 }
 
 export const authConfig = {
+  /**
+   * Auth.js refuses to infer its own origin from request headers unless the
+   * host is trusted, because a forged `Host` could otherwise redirect a
+   * callback to an attacker's domain. Vercel is detected automatically;
+   * everywhere else — local production builds, Docker, any reverse proxy —
+   * needs this set explicitly.
+   *
+   * This is safe only because the deployment terminates TLS and sets the
+   * forwarded host itself. If this ever runs behind an untrusted proxy, pin
+   * the origin with `AUTH_URL` instead.
+   */
+  trustHost: true,
+
   pages: {
     signIn: "/sign-in",
     error: "/sign-in",
@@ -61,7 +74,11 @@ export const authConfig = {
         token[CLAIM_ROLE] = user.role;
       }
 
-      if (trigger === "update" && session !== null && typeof session === "object") {
+      if (
+        trigger === "update" &&
+        session !== null &&
+        typeof session === "object"
+      ) {
         const update = session as Record<string, unknown>;
         if (CLAIM_ORGANIZATION_ID in update) {
           token[CLAIM_ORGANIZATION_ID] = readString(
