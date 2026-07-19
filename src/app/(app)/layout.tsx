@@ -8,6 +8,9 @@ import { UserMenu } from "@/components/layout/user-menu";
 import { PRIMARY_NAV } from "@/config/navigation";
 import { hasPermission, ROLE_LABELS } from "@/lib/auth/permissions";
 import { requireOrgContext } from "@/server/auth/context";
+import { getNotifications } from "@/server/services/notification.service";
+
+import { NotificationBell } from "@/features/notification/components/notification-bell";
 
 /**
  * Authenticated application shell.
@@ -19,6 +22,7 @@ import { requireOrgContext } from "@/server/auth/context";
  */
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const context = await requireOrgContext();
+  const { notifications, unreadCount } = await getNotifications(context);
 
   const navItems = PRIMARY_NAV.filter(
     (item) =>
@@ -43,6 +47,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <MobileNav items={navItems} />
 
           <div className="ml-auto flex items-center gap-1">
+            <NotificationBell
+              notifications={notifications}
+              unreadCount={unreadCount}
+            />
             <ThemeToggle />
             <UserMenu
               name={context.name}
