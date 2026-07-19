@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  Building2,
   Contact,
+  Layers,
   LayoutDashboard,
   Settings,
   Users,
@@ -22,6 +24,8 @@ import type { NavIconName, NavItem } from "@/config/navigation";
 const NAV_ICONS: Record<NavIconName, LucideIcon> = {
   dashboard: LayoutDashboard,
   leads: Contact,
+  properties: Building2,
+  projects: Layers,
   team: Users,
   settings: Settings,
 };

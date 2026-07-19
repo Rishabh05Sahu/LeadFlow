@@ -2,7 +2,7 @@
 
 The AI sales operating system for real estate consultancies.
 
-> **Status: Phase 2 in progress.** Authentication, multi-tenancy, RBAC, team
+> **Status: Phase 2 complete (bar tags and uploads).** Authentication, multi-tenancy, RBAC, team
 > invitations and lead management are built and tested. Properties, AI, voice
 > and the remaining modules are not yet implemented — see [Roadmap](#roadmap).
 
@@ -143,7 +143,8 @@ Phase 1 is partially complete. Remaining work, in order:
 | 1     | Team invitations and member management                       | ✅ Done        |
 | 1     | Onboarding wizard, branding upload                           | ⬜ Deferred    |
 | 2     | Leads: capture, pipeline, assignment, activity history       | ✅ Done        |
-| 2     | Properties, projects, tags, custom fields                    | ⬜ Next        |
+| 2     | Properties and projects: inventory, media, filtering         | ✅ Done        |
+| 2     | Tags, custom fields, direct file upload                      | ⬜ Deferred    |
 | 3     | Pipeline, tasks, appointments, notifications, search         | ⬜ Not started |
 | 4     | Knowledge base, AI chat, recommendations, conversations      | ⬜ Not started |
 | 5     | Automation engine, analytics, reports, exports               | ⬜ Not started |

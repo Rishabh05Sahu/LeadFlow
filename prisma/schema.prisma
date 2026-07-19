@@ -93,6 +93,8 @@ model Organization {
   invitations Invitation[]
   auditLogs   AuditLog[]
   leads       Lead[]
+  projects    Project[]
+  properties  Property[]
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -439,4 +441,149 @@ model LeadActivity {
   @@index([leadId, createdAt])
   @@index([organizationId, createdAt])
   @@map("lead_activities")
+}
+
+// ---------------------------------------------------------------------------
+// Inventory: projects and properties
+// ---------------------------------------------------------------------------
+
+enum ProjectStatus {
+  PLANNED
+  UNDER_CONSTRUCTION
+  READY_TO_MOVE
+  COMPLETED
+}
+
+enum PropertyStatus {
+  AVAILABLE
+  RESERVED
+  SOLD
+  INACTIVE
+}
+
+/// Media is typed rather than kept in separate columns, so adding a new kind
+/// of attachment does not require a migration.
+enum MediaType {
+  IMAGE
+  FLOOR_PLAN
+  VIDEO
+  BROCHURE
+  DOCUMENT
+}
+
+/// A development — a builder's project, containing many units.
+///
+/// Optional from a property's point of view: resale flats and independent
+/// plots belong to no project, and forcing one would make them unrepresentable.
+model Project {
+  id String @id @default(uuid()) @db.Uuid
+
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  name    String
+  slug    String
+  builder String?
+
+  location String?
+  city     String?
+
+  status ProjectStatus @default(UNDER_CONSTRUCTION)
+
+  launchDate     DateTime?
+  possessionDate DateTime?
+
+  description String?
+
+  properties Property[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  /// Slugs are unique per tenant, not globally: two consultancies may both
+  /// list "Prestige Lakeside".
+  @@unique([organizationId, slug])
+  @@index([organizationId, deletedAt])
+  @@index([organizationId, status])
+  @@map("projects")
+}
+
+model Property {
+  id String @id @default(uuid()) @db.Uuid
+
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  /// Null for standalone listings. `SetNull` so deleting a project does not
+  /// destroy the units recorded against it.
+  projectId String?  @db.Uuid
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  title String
+  slug  String
+
+  builder String?
+
+  /// Asking price in whole rupees. BigInt for the same reason as lead budgets:
+  /// a commercial listing overflows int32.
+  price BigInt?
+
+  location String?
+  city     String?
+
+  type PropertyType
+
+  /// e.g. "3BHK". Free text, as configurations vary by builder and city.
+  configuration String?
+  /// Carpet or saleable area in square feet — the unit the Indian market quotes.
+  areaSqft      Int?
+
+  status PropertyStatus @default(AVAILABLE)
+
+  possessionDate DateTime?
+
+  /// Postgres text arrays: amenities and landmarks are short, unordered lists
+  /// that are only ever read with the property, so separate tables would buy
+  /// nothing.
+  amenities    String[] @default([])
+  nearbyPlaces String[] @default([])
+
+  description String?
+
+  media PropertyMedia[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([organizationId, slug])
+  @@index([organizationId, deletedAt])
+  @@index([organizationId, status])
+  @@index([organizationId, type])
+  @@index([organizationId, city])
+  @@index([projectId])
+  @@map("properties")
+}
+
+model PropertyMedia {
+  id String @id @default(uuid()) @db.Uuid
+
+  organizationId String @db.Uuid
+
+  propertyId String   @db.Uuid
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  type    MediaType @default(IMAGE)
+  url     String
+  /// Doubles as alt text for images, so listings stay accessible.
+  caption String?
+
+  /// Manual ordering within a property; ties break by creation time.
+  position Int @default(0)
+
+  createdAt DateTime @default(now())
+
+  @@index([propertyId, position])
+  @@map("property_media")
 }
