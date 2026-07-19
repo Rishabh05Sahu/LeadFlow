@@ -60,3 +60,5 @@ export const callFiltersSchema = z.object({
 });
 
 export type CallFilters = z.infer<typeof callFiltersSchema>;
+
+export const placeCallSchema = z.object({ leadId: z.string().uuid() });

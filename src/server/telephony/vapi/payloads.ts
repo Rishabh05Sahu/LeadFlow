@@ -1,0 +1,222 @@
+import { CallDirection, CallOutcome } from "@prisma/client";
+import { z } from "zod";
+
+import type { CallReport } from "@/server/telephony/provider";
+
+/**
+ * Vapi webhook payloads.
+ *
+ * Parsed with Zod rather than cast, because this is untrusted input arriving
+ * over the public internet. Every field Vapi documents as optional is treated
+ * as optional here — a report missing its recording is normal, not a failure,
+ * and must not throw away the transcript that came with it.
+ */
+
+/** Reasons Vapi reports that mean nobody picked up. */
+const NO_ANSWER_REASONS = new Set([
+  "customer-did-not-answer",
+  "customer-did-not-give-microphone-permission",
+  "phone-call-provider-closed-websocket",
+  "twilio-failed-to-connect-call",
+  "no-answer",
+]);
+
+const BUSY_REASONS = new Set(["customer-busy", "busy"]);
+
+const VOICEMAIL_REASONS = new Set([
+  "voicemail",
+  "assistant-said-message-and-hung-up",
+]);
+
+/**
+ * Maps Vapi's hang-up reason onto the product's outcome vocabulary.
+ *
+ * Only mechanical outcomes are inferred. Whether a buyer was *interested* is a
+ * judgement about the conversation, not about how the line closed, so it is
+ * left null for the AI analysis or a human to decide.
+ */
+export function outcomeFromEndedReason(
+  endedReason: string | null,
+  durationSeconds: number,
+): CallOutcome | null {
+  if (endedReason === null) {
+    return null;
+  }
+
+  const reason = endedReason.toLowerCase();
+
+  if (BUSY_REASONS.has(reason)) {
+    return CallOutcome.BUSY;
+  }
+  if (VOICEMAIL_REASONS.has(reason)) {
+    return CallOutcome.VOICEMAIL;
+  }
+  if (NO_ANSWER_REASONS.has(reason)) {
+    return CallOutcome.NO_ANSWER;
+  }
+
+  // A call that connected and ran for a few seconds reached somebody, whoever
+  // ended it. Below that it is more likely a failed connection than a chat.
+  if (durationSeconds >= 5) {
+    return CallOutcome.CONNECTED;
+  }
+
+  return CallOutcome.NO_ANSWER;
+}
+
+/** Vapi sends ISO timestamps; anything unparseable falls back to the caller. */
+const isoDate = z
+  .string()
+  .optional()
+  .transform((value) => {
+    if (value === undefined) {
+      return null;
+    }
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  });
+
+const callSchema = z.object({
+  id: z.string(),
+  type: z.string().optional(),
+  customer: z.object({ number: z.string().optional() }).optional(),
+  /** Set by us when placing the call, so a report can be attributed. */
+  metadata: z.record(z.string(), z.unknown()).optional(),
+});
+
+const endOfCallReportSchema = z.object({
+  type: z.literal("end-of-call-report"),
+  endedReason: z.string().optional(),
+  call: callSchema,
+  artifact: z
+    .object({
+      transcript: z.string().optional(),
+      recordingUrl: z.string().optional(),
+      stereoRecordingUrl: z.string().optional(),
+    })
+    .optional(),
+  analysis: z
+    .object({
+      summary: z.string().optional(),
+      structuredData: z.record(z.string(), z.unknown()).optional(),
+      successEvaluation: z.unknown().optional(),
+    })
+    .optional(),
+  startedAt: isoDate,
+  endedAt: isoDate,
+  durationSeconds: z.number().optional(),
+  /** Vapi reports cost in US dollars as a float. */
+  cost: z.number().optional(),
+});
+
+const statusUpdateSchema = z.object({
+  type: z.literal("status-update"),
+  status: z.string().optional(),
+  call: callSchema,
+});
+
+/** The envelope every Vapi server message arrives in. */
+const envelopeSchema = z.object({
+  message: z.object({ type: z.string() }).passthrough(),
+});
+
+export interface ParsedVapiMessage {
+  kind: "report" | "status" | "ignored";
+  report?: CallReport;
+  /** Organization the call belongs to, taken from metadata we set. */
+  organizationId?: string;
+  leadId?: string;
+  agentId?: string;
+  status?: string;
+  providerCallId?: string;
+}
+
+/** Reads a string from the metadata bag we attached when placing the call. */
+function metaString(
+  metadata: Record<string, unknown> | undefined,
+  key: string,
+): string | undefined {
+  const value = metadata?.[key];
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/**
+ * Interprets a Vapi server message.
+ *
+ * Returns `ignored` for the many message types that are not call outcomes —
+ * transcripts, speech updates, tool calls — because Vapi delivers them all to
+ * the same endpoint and treating an unknown type as an error would turn normal
+ * traffic into noise.
+ */
+export function parseVapiMessage(payload: unknown): ParsedVapiMessage {
+  const envelope = envelopeSchema.safeParse(payload);
+
+  if (!envelope.success) {
+    return { kind: "ignored" };
+  }
+
+  const { message } = envelope.data;
+
+  if (message.type === "status-update") {
+    const parsed = statusUpdateSchema.safeParse(message);
+    return parsed.success
+      ? {
+          kind: "status",
+          status: parsed.data.status,
+          providerCallId: parsed.data.call.id,
+          organizationId: metaString(
+            parsed.data.call.metadata,
+            "organizationId",
+          ),
+        }
+      : { kind: "ignored" };
+  }
+
+  if (message.type !== "end-of-call-report") {
+    return { kind: "ignored" };
+  }
+
+  const parsed = endOfCallReportSchema.safeParse(message);
+
+  if (!parsed.success) {
+    return { kind: "ignored" };
+  }
+
+  const data = parsed.data;
+  const durationSeconds = Math.max(0, Math.round(data.durationSeconds ?? 0));
+  const endedReason = data.endedReason ?? null;
+
+  return {
+    kind: "report",
+    organizationId: metaString(data.call.metadata, "organizationId"),
+    leadId: metaString(data.call.metadata, "leadId"),
+    agentId: metaString(data.call.metadata, "agentId"),
+    report: {
+      providerCallId: data.call.id,
+      // `outboundPhoneCall` is Vapi's type for a call we placed.
+      direction: data.call.type?.toLowerCase().includes("outbound")
+        ? CallDirection.OUTBOUND
+        : CallDirection.INBOUND,
+      fromNumber: null,
+      toNumber: data.call.customer?.number ?? null,
+      durationSeconds,
+      // Prefer the mono recording; the stereo one is for analysis tooling.
+      recordingUrl:
+        data.artifact?.recordingUrl ??
+        data.artifact?.stereoRecordingUrl ??
+        null,
+      transcript: data.artifact?.transcript ?? null,
+      summary: data.analysis?.summary ?? null,
+      endedReason,
+      extractedData: data.analysis?.structuredData ?? null,
+      // Vapi bills in US dollars; kept in cents, in USD, and converted only
+      // when displayed.
+      costMinorUnits:
+        data.cost === undefined ? null : Math.round(data.cost * 100),
+      costCurrency: data.cost === undefined ? null : "USD",
+      startedAt: data.startedAt ?? new Date(),
+      endedAt: data.endedAt,
+      outcome: outcomeFromEndedReason(endedReason, durationSeconds),
+    },
+  };
+}

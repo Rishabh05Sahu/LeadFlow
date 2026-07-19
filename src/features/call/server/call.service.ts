@@ -8,12 +8,13 @@ import {
   type Prisma,
 } from "@prisma/client";
 
-import { NotFoundError } from "@/lib/errors";
+import { ConflictError, NotFoundError } from "@/lib/errors";
 import { createLogger } from "@/lib/logger";
 import type { OrgContext } from "@/server/auth/context";
 import { prisma } from "@/server/db/prisma";
 import { canSeeAll, ownerScope } from "@/server/scope";
 import { recordAudit } from "@/server/services/audit.service";
+import { getTelephonyProvider } from "@/server/telephony/registry";
 
 import {
   didConnect,
@@ -345,4 +346,93 @@ export async function getCallStats(context: OrgContext): Promise<CallStats> {
     connectRate: today === 0 ? 0 : Math.round((connectedToday / today) * 100),
     awaitingCallback,
   };
+}
+
+/**
+ * Places an AI call to a lead through the configured provider.
+ *
+ * A queued call row is written straight away so the attempt is visible even if
+ * the buyer never picks up and the report never carries an outcome worth
+ * keeping. The webhook later upserts onto this same `providerCallId`.
+ *
+ * @throws {NotFoundError} when the lead is not visible to the caller.
+ * @throws {ConflictError} when no provider is configured.
+ */
+export async function placeAiCall(
+  context: OrgContext,
+  leadId: string,
+): Promise<{ providerCallId: string }> {
+  const provider = getTelephonyProvider();
+
+  if (provider === null) {
+    throw new ConflictError(
+      "No voice provider is connected. Add Vapi credentials to call from the app.",
+    );
+  }
+
+  const lead = await prisma.lead.findFirst({
+    where: { ...leadScope(context), id: leadId },
+    select: {
+      id: true,
+      name: true,
+      phone: true,
+      budgetMin: true,
+      budgetMax: true,
+      preferredLocation: true,
+      city: true,
+      configuration: true,
+    },
+  });
+
+  if (lead === null) {
+    throw new NotFoundError("Lead");
+  }
+
+  const result = await provider.placeCall({
+    toNumber: lead.phone,
+    leadId: lead.id,
+    agentId: context.userId,
+    // Handed to the assistant's prompt, so it can greet the buyer by name and
+    // talk about what they actually asked for rather than starting cold.
+    context: {
+      organizationId: context.organizationId,
+      leadId: lead.id,
+      agentId: context.userId,
+      leadName: lead.name,
+      budgetMin: lead.budgetMin === null ? "" : String(lead.budgetMin),
+      budgetMax: lead.budgetMax === null ? "" : String(lead.budgetMax),
+      preferredLocation: lead.preferredLocation ?? "",
+      city: lead.city ?? "",
+      configuration: lead.configuration ?? "",
+    },
+  });
+
+  await prisma.call.create({
+    data: {
+      organizationId: context.organizationId,
+      leadId: lead.id,
+      agentId: context.userId,
+      provider: provider.id,
+      providerCallId: result.providerCallId,
+      direction: CallDirection.OUTBOUND,
+      status: CallStatus.QUEUED,
+      toNumber: lead.phone,
+      startedAt: new Date(),
+    },
+  });
+
+  log.info(
+    { leadId: lead.id, providerCallId: result.providerCallId },
+    "ai call placed",
+  );
+
+  await recordAudit({
+    organizationId: context.organizationId,
+    actorId: context.userId,
+    action: "call.placed",
+    entityType: "Call",
+    metadata: { leadId: lead.id, provider: provider.id },
+  });
+
+  return { providerCallId: result.providerCallId };
 }

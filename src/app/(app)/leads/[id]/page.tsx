@@ -17,8 +17,10 @@ import { hasPermission } from "@/lib/auth/permissions";
 import { formatBudgetRange } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { requirePermission } from "@/server/auth/context";
+import { canDialFromApp } from "@/server/telephony/registry";
 import { prisma } from "@/server/db/prisma";
 
+import { AiCallButton } from "@/features/call/components/ai-call-button";
 import { LogCallDialog } from "@/features/call/components/log-call-dialog";
 import {
   CALL_OUTCOME_CLASSES,
@@ -57,6 +59,9 @@ export default async function LeadDetailPage({
   const canUpdate = hasPermission(context.role, "lead:update");
   const canAssign = hasPermission(context.role, "lead:assign");
   const canLogCall = hasPermission(context.role, "call:log");
+  // Both must hold: the permission, and a provider that can actually dial.
+  const canAiCall =
+    hasPermission(context.role, "call:place") && canDialFromApp();
 
   const calls = hasPermission(context.role, "call:read")
     ? await listCallsForLead(context, lead.id)
@@ -110,6 +115,7 @@ export default async function LeadDetailPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {canAiCall && <AiCallButton leadId={lead.id} leadName={lead.name} />}
           {canLogCall && (
             <LogCallDialog
               leadId={lead.id}

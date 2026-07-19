@@ -53,6 +53,15 @@ export default auth((request) => {
 });
 
 export const config = {
-  // Skip Next internals, the auth API, and anything with a file extension.
-  matcher: ["/((?!api/auth|_next/static|_next/image|.*\\..*).*)"],
+  /**
+   * Skip Next internals, anything with a file extension, and the whole of
+   * `/api`.
+   *
+   * API routes authenticate themselves — the Auth.js handlers manage their own
+   * session, and webhooks verify a provider signature. Running them through a
+   * guard that redirects unauthenticated requests to the sign-in page would
+   * bounce every inbound webhook with a 307 it cannot follow, so the delivery
+   * would simply never arrive.
+   */
+  matcher: ["/((?!api|_next/static|_next/image|.*\\..*).*)"],
 };

@@ -6,9 +6,13 @@ import { requirePermission } from "@/server/auth/context";
 import type { ActionResult } from "@/server/actions/action-result";
 import { withErrorHandling } from "@/server/actions/action-result";
 
-import { logCallRefined } from "@/features/call/schemas/call.schema";
+import {
+  logCallRefined,
+  placeCallSchema,
+} from "@/features/call/schemas/call.schema";
 import {
   logCall,
+  placeAiCall,
   type LogCallResult,
 } from "@/features/call/server/call.service";
 
@@ -33,5 +37,23 @@ export async function logCallAction(
     revalidatePath("/dashboard");
 
     return result;
+  });
+}
+
+/**
+ * Places an AI call to a lead. Requires `call:place`.
+ *
+ * Returns immediately once the provider accepts. The conversation, transcript
+ * and outcome arrive later over the webhook — a call takes minutes, and
+ * holding a request open for it would be absurd.
+ */
+export async function placeAiCallAction(
+  input: unknown,
+): Promise<ActionResult<{ providerCallId: string }>> {
+  return withErrorHandling("call.place", async () => {
+    const context = await requirePermission("call:place");
+    const { leadId } = placeCallSchema.parse(input);
+
+    return placeAiCall(context, leadId);
   });
 }

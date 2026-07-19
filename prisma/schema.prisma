@@ -859,9 +859,12 @@ model Call {
   /// Kept as JSON because the shape follows the org's own prompt.
   extractedData Json?
 
-  /// Cost in the smallest currency unit, so per-minute billing can be tracked
-  /// without floating-point drift.
-  costPaise Int?
+  /// Cost in the provider's own currency, in minor units (cents, paise), so
+  /// repeated float arithmetic cannot drift. The currency is stored alongside
+  /// rather than converted on the way in: baking today's exchange rate into a
+  /// stored figure makes it quietly wrong forever.
+  costMinorUnits Int?
+  costCurrency   String?
 
   notes String?
 

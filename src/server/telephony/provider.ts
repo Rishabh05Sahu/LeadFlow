@@ -51,7 +51,9 @@ export interface CallReport {
   endedReason: string | null;
   /** Structured fields an assistant extracted, following the org's prompt. */
   extractedData: Record<string, unknown> | null;
-  costPaise: number | null;
+  /** Provider's cost in minor units, with its currency. */
+  costMinorUnits: number | null;
+  costCurrency: string | null;
   startedAt: Date;
   endedAt: Date | null;
   /** Present when the provider or an AI judged the result. */

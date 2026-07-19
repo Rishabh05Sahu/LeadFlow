@@ -28,6 +28,21 @@ export const env = createEnv({
     LOG_LEVEL: z
       .enum(["fatal", "error", "warn", "info", "debug", "trace"])
       .default("info"),
+
+    /**
+     * Vapi voice AI. All four are needed to place a call; omitting them leaves
+     * the app in handset-and-log mode, which is a supported state.
+     *
+     * These are deployment-level rather than per-organization. That is correct
+     * for a single-consultancy deployment or a pilot; a multi-tenant rollout
+     * needs per-organization credentials held encrypted against the
+     * organization, which is a separate piece of work.
+     */
+    VAPI_API_KEY: z.string().min(1).optional(),
+    VAPI_ASSISTANT_ID: z.string().min(1).optional(),
+    VAPI_PHONE_NUMBER_ID: z.string().min(1).optional(),
+    /** Shared secret Vapi returns on every webhook, so deliveries can be verified. */
+    VAPI_WEBHOOK_SECRET: z.string().min(16).optional(),
   },
 
   client: {
@@ -44,6 +59,10 @@ export const env = createEnv({
     AUTH_GOOGLE_ID: process.env.AUTH_GOOGLE_ID,
     AUTH_GOOGLE_SECRET: process.env.AUTH_GOOGLE_SECRET,
     LOG_LEVEL: process.env.LOG_LEVEL,
+    VAPI_API_KEY: process.env.VAPI_API_KEY,
+    VAPI_ASSISTANT_ID: process.env.VAPI_ASSISTANT_ID,
+    VAPI_PHONE_NUMBER_ID: process.env.VAPI_PHONE_NUMBER_ID,
+    VAPI_WEBHOOK_SECRET: process.env.VAPI_WEBHOOK_SECRET,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
   },
 
@@ -51,6 +70,12 @@ export const env = createEnv({
   skipValidation: process.env.SKIP_ENV_VALIDATION === "true",
   emptyStringAsUndefined: true,
 });
+
+/** True when Vapi has everything it needs to place a call. */
+export const isVapiEnabled =
+  env.VAPI_API_KEY !== undefined &&
+  env.VAPI_ASSISTANT_ID !== undefined &&
+  env.VAPI_PHONE_NUMBER_ID !== undefined;
 
 /** True when Google OAuth is fully configured; drives conditional provider setup. */
 export const isGoogleAuthEnabled =
