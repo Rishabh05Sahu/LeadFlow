@@ -6,6 +6,7 @@ import {
   CheckSquare,
   Columns3,
   Contact,
+  PhoneCall,
   Layers,
   LayoutDashboard,
   Settings,
@@ -27,6 +28,7 @@ import type { NavIconName, NavItem } from "@/config/navigation";
 const NAV_ICONS: Record<NavIconName, LucideIcon> = {
   dashboard: LayoutDashboard,
   leads: Contact,
+  calls: PhoneCall,
   pipeline: Columns3,
   tasks: CheckSquare,
   appointments: CalendarDays,

@@ -19,6 +19,13 @@ import { cn } from "@/lib/utils";
 import { requirePermission } from "@/server/auth/context";
 import { prisma } from "@/server/db/prisma";
 
+import { LogCallDialog } from "@/features/call/components/log-call-dialog";
+import {
+  CALL_OUTCOME_CLASSES,
+  CALL_OUTCOME_LABELS,
+  formatDuration,
+} from "@/features/call/constants";
+import { listCallsForLead } from "@/features/call/server/call.service";
 import { LeadFormDialog } from "@/features/lead/components/lead-form-dialog";
 import { LeadStatusControl } from "@/features/lead/components/lead-status-control";
 import {
@@ -49,6 +56,11 @@ export default async function LeadDetailPage({
 
   const canUpdate = hasPermission(context.role, "lead:update");
   const canAssign = hasPermission(context.role, "lead:assign");
+  const canLogCall = hasPermission(context.role, "call:log");
+
+  const calls = hasPermission(context.role, "call:read")
+    ? await listCallsForLead(context, lead.id)
+    : [];
 
   const members = canAssign
     ? await prisma.user.findMany({
@@ -98,6 +110,13 @@ export default async function LeadDetailPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {canLogCall && (
+            <LogCallDialog
+              leadId={lead.id}
+              leadName={lead.name}
+              leadPhone={lead.phone}
+            />
+          )}
           {canUpdate && (
             <LeadStatusControl
               leadId={lead.id}
@@ -185,6 +204,63 @@ export default async function LeadDetailPage({
               </CardHeader>
               <CardContent>
                 <p className="text-sm whitespace-pre-wrap">{lead.notes}</p>
+              </CardContent>
+            </Card>
+          )}
+
+          {calls.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Calls</CardTitle>
+                <CardDescription>
+                  What was said, and how it went.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ul className="space-y-4">
+                  {calls.map((call) => (
+                    <li key={call.id} className="text-sm">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {call.outcome !== null && (
+                          <span
+                            className={cn(
+                              "rounded-md px-2 py-0.5 text-xs font-medium",
+                              CALL_OUTCOME_CLASSES[call.outcome],
+                            )}
+                          >
+                            {CALL_OUTCOME_LABELS[call.outcome]}
+                          </span>
+                        )}
+                        <span className="text-muted-foreground text-xs">
+                          {format(call.startedAt, "d MMM, h:mm a")}
+                          {call.durationSeconds > 0 &&
+                            ` · ${formatDuration(call.durationSeconds)}`}
+                          {call.agentName !== null && ` · ${call.agentName}`}
+                        </span>
+                      </div>
+
+                      {call.notes !== null && (
+                        <p className="mt-1 whitespace-pre-wrap">{call.notes}</p>
+                      )}
+
+                      {call.summary !== null && (
+                        <p className="text-muted-foreground mt-1 text-xs">
+                          {call.summary}
+                        </p>
+                      )}
+
+                      {call.recordingUrl !== null && (
+                        <audio
+                          controls
+                          src={call.recordingUrl}
+                          className="mt-2 w-full"
+                        >
+                          Your browser cannot play this recording.
+                        </audio>
+                      )}
+                    </li>
+                  ))}
+                </ul>
               </CardContent>
             </Card>
           )}

@@ -9,6 +9,7 @@ import type { Permission } from "@/lib/auth/permissions";
 export type NavIconName =
   | "dashboard"
   | "leads"
+  | "calls"
   | "pipeline"
   | "tasks"
   | "appointments"
@@ -47,6 +48,12 @@ export const PRIMARY_NAV: readonly NavItem[] = [
     href: "/leads",
     icon: "leads",
     permission: "lead:read",
+  },
+  {
+    label: "Calls",
+    href: "/calls",
+    icon: "calls",
+    permission: "call:read",
   },
   {
     label: "Pipeline",

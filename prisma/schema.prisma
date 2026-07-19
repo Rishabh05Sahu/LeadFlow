@@ -98,6 +98,7 @@ model Organization {
   tasks         Task[]
   appointments  Appointment[]
   notifications Notification[]
+  calls         Call[]
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -141,6 +142,7 @@ model User {
   assignedAppointments Appointment[]  @relation("AssignedAppointments")
   createdAppointments  Appointment[]  @relation("CreatedAppointments")
   notifications        Notification[] @relation("Notifications")
+  calls                Call[]         @relation("AgentCalls")
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -398,6 +400,7 @@ model Lead {
   activities   LeadActivity[]
   tasks        Task[]
   appointments Appointment[]
+  calls        Call[]
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -761,4 +764,119 @@ model Notification {
   @@index([userId, readAt])
   @@index([userId, createdAt])
   @@map("notifications")
+}
+
+// ---------------------------------------------------------------------------
+// Calls
+// ---------------------------------------------------------------------------
+
+enum CallProvider {
+  /// Dialled on a handset and logged afterwards by the agent. Not a fallback:
+  /// most Indian consultancies work this way today, and the record is as real
+  /// as one a platform produced.
+  MANUAL
+  VAPI
+  TWILIO
+  EXOTEL
+}
+
+enum CallDirection {
+  INBOUND
+  OUTBOUND
+}
+
+/// Lifecycle of a call, distinct from what the conversation achieved.
+enum CallStatus {
+  QUEUED
+  RINGING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  /// Rang out or was rejected without connecting.
+  MISSED
+}
+
+/// What the call achieved. This is what drives follow-up automation, which is
+/// why it is a closed set rather than free text.
+enum CallOutcome {
+  CONNECTED
+  NO_ANSWER
+  BUSY
+  VOICEMAIL
+  WRONG_NUMBER
+  NOT_INTERESTED
+  CALL_BACK_LATER
+}
+
+/// Sentiment of a conversation, as judged by the AI that handled or reviewed it.
+enum CallSentiment {
+  POSITIVE
+  NEUTRAL
+  NEGATIVE
+}
+
+model Call {
+  id String @id @default(uuid()) @db.Uuid
+
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  /// Null for a call from an unrecognised number before it is matched to a
+  /// lead — the recording still has to be kept.
+  leadId String? @db.Uuid
+  lead   Lead?   @relation(fields: [leadId], references: [id], onDelete: SetNull)
+
+  /// The agent on the call. Null when an AI assistant handled it alone.
+  agentId String? @db.Uuid
+  agent   User?   @relation("AgentCalls", fields: [agentId], references: [id], onDelete: SetNull)
+
+  provider CallProvider @default(MANUAL)
+
+  /// The provider's own identifier, used to match webhooks to this record.
+  /// Unique so a redelivered webhook updates rather than duplicates.
+  providerCallId String? @unique
+
+  direction CallDirection
+  status    CallStatus    @default(COMPLETED)
+  outcome   CallOutcome?
+
+  fromNumber String?
+  toNumber   String?
+
+  /// Seconds of connected time. Zero for a call that never connected.
+  durationSeconds Int @default(0)
+
+  recordingUrl String?
+  transcript   String?
+  summary      String?
+  sentiment    CallSentiment?
+
+  /// Provider's reason for hanging up, e.g. "customer-ended-call". Useful when
+  /// diagnosing why an AI call fell over.
+  endedReason String?
+
+  /// Structured data an AI assistant extracted — budget, locality, timeline.
+  /// Kept as JSON because the shape follows the org's own prompt.
+  extractedData Json?
+
+  /// Cost in the smallest currency unit, so per-minute billing can be tracked
+  /// without floating-point drift.
+  costPaise Int?
+
+  notes String?
+
+  startedAt DateTime  @default(now())
+  endedAt   DateTime?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  // "What has this lead been told" and "what did this agent do today" are the
+  // two questions asked of this table.
+  @@index([organizationId, startedAt])
+  @@index([organizationId, agentId, startedAt])
+  @@index([leadId, startedAt])
+  @@index([organizationId, outcome])
+  @@map("calls")
 }
