@@ -172,6 +172,49 @@ describe("parseVapiMessage — other message types", () => {
     expect(parsed.providerCallId).toBe("call_abc123");
   });
 
+  it("carries the failure detail from a call that never connected", () => {
+    // The only message a refused number ever produces. Losing the reason here
+    // means the call can never be settled and its campaign slot never freed.
+    const parsed = parseVapiMessage({
+      message: {
+        type: "status-update",
+        status: "ended",
+        endedReason: "call.start.error-get-transport",
+        endedMessage:
+          "Couldn't Create Twilio Call. Twilio Error: The number +918982597809 is unverified.",
+        call: {
+          id: "call_failed",
+          metadata: {
+            organizationId: "org-1",
+            leadId: "lead-1",
+            campaignEntryId: "entry-1",
+          },
+        },
+      },
+    });
+
+    expect(parsed.kind).toBe("status");
+    expect(parsed.endedReason).toBe("call.start.error-get-transport");
+    expect(parsed.endedMessage).toContain("unverified");
+    expect(parsed.organizationId).toBe("org-1");
+    expect(parsed.leadId).toBe("lead-1");
+    // Without this the campaign waits on the stale-entry sweeper instead.
+    expect(parsed.campaignEntryId).toBe("entry-1");
+  });
+
+  it("leaves the failure fields unset on an ordinary status update", () => {
+    const parsed = parseVapiMessage({
+      message: {
+        type: "status-update",
+        status: "in-progress",
+        call: { id: "call_live", metadata: {} },
+      },
+    });
+
+    expect(parsed.endedReason).toBeUndefined();
+    expect(parsed.campaignEntryId).toBeUndefined();
+  });
+
   it("ignores the message types the product does not act on", () => {
     // Vapi sends all of these to the same endpoint; treating an unknown type
     // as an error would turn normal traffic into a retry storm.

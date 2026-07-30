@@ -1,5 +1,4 @@
 import { UserStatus } from "@prisma/client";
-import { formatDistanceToNow } from "date-fns";
 import { Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -10,20 +9,15 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { hasPermission } from "@/lib/auth/permissions";
-import { formatBudgetRange } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import { requirePermission } from "@/server/auth/context";
+import { canDialFromApp } from "@/server/telephony/registry";
 import { prisma } from "@/server/db/prisma";
 
+import { StartCampaignDialog } from "@/features/call/components/start-campaign-dialog";
+import { countActiveCampaigns } from "@/features/call/server/campaign.service";
 import { LeadFilters } from "@/features/lead/components/lead-filters";
 import { LeadFormDialog } from "@/features/lead/components/lead-form-dialog";
-import {
-  LEAD_PRIORITY_CLASSES,
-  LEAD_PRIORITY_LABELS,
-  LEAD_SOURCE_LABELS,
-  LEAD_STATUS_CLASSES,
-  LEAD_STATUS_LABELS,
-} from "@/features/lead/constants";
+import { LeadsTable } from "@/features/lead/components/leads-table";
 import { leadFiltersSchema } from "@/features/lead/schemas/lead.schema";
 import { canSeeAllLeads } from "@/features/lead/server/lead-scope";
 import { listLeads } from "@/features/lead/server/lead.service";
@@ -62,7 +56,23 @@ export default async function LeadsPage({
 
   const canCreate = hasPermission(context.role, "lead:create");
   const canAssign = hasPermission(context.role, "lead:assign");
+  const canDelete = hasPermission(context.role, "lead:delete");
   const seesAll = canSeeAllLeads(context);
+
+  // Both must hold: the permission, and a provider that can actually dial.
+  const canBulkCall =
+    hasPermission(context.role, "call:bulk_place") && canDialFromApp();
+
+  const activeCampaigns = canBulkCall ? await countActiveCampaigns(context) : 0;
+
+  // The calling window, so the start dialog can warn *before* the button that
+  // a campaign started now would sit there dialling nobody.
+  const org = canBulkCall
+    ? await prisma.organization.findUnique({
+        where: { id: context.organizationId },
+        select: { callingHoursStart: true, callingHoursEnd: true },
+      })
+    : null;
 
   const assignableMembers = members.map((member) => ({
     id: member.id,
@@ -77,11 +87,43 @@ export default async function LeadsPage({
           seesAll ? "Every buyer in your pipeline." : "Buyers assigned to you."
         }
         action={
-          canCreate ? (
-            <LeadFormDialog members={assignableMembers} canAssign={canAssign} />
+          canCreate || canBulkCall ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {canBulkCall && result.total > 0 && (
+                <StartCampaignDialog
+                  filters={filters}
+                  total={result.total}
+                  callingHours={{
+                    start: org?.callingHoursStart ?? 9,
+                    end: org?.callingHoursEnd ?? 20,
+                  }}
+                />
+              )}
+              {canCreate && (
+                <LeadFormDialog
+                  members={assignableMembers}
+                  canAssign={canAssign}
+                />
+              )}
+            </div>
           ) : undefined
         }
       />
+
+      {activeCampaigns > 0 && (
+        <Card className="mb-6">
+          <CardContent className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-muted-foreground text-sm">
+              {activeCampaigns === 1
+                ? "A campaign is working through a list right now."
+                : `${activeCampaigns} campaigns are working through lists right now.`}
+            </p>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/campaigns">View campaigns</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Filters read the query string, so they need a Suspense boundary. */}
       <Suspense fallback={<Skeleton className="mb-6 h-9 w-full" />}>
@@ -95,93 +137,11 @@ export default async function LeadsPage({
         />
       ) : (
         <>
-          <Card>
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <caption className="sr-only">Leads</caption>
-                  <thead>
-                    <tr className="text-muted-foreground border-b text-left">
-                      <th scope="col" className="px-6 py-3 font-medium">
-                        Lead
-                      </th>
-                      <th scope="col" className="px-6 py-3 font-medium">
-                        Budget
-                      </th>
-                      <th scope="col" className="px-6 py-3 font-medium">
-                        Stage
-                      </th>
-                      <th scope="col" className="px-6 py-3 font-medium">
-                        Priority
-                      </th>
-                      {seesAll && (
-                        <th scope="col" className="px-6 py-3 font-medium">
-                          Owner
-                        </th>
-                      )}
-                      <th scope="col" className="px-6 py-3 font-medium">
-                        Added
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {result.leads.map((lead) => (
-                      <tr
-                        key={lead.id}
-                        className="hover:bg-muted/40 border-b last:border-0"
-                      >
-                        <td className="px-6 py-4">
-                          <Link
-                            href={`/leads/${lead.id}`}
-                            className="font-medium hover:underline"
-                          >
-                            {lead.name}
-                          </Link>
-                          <span className="text-muted-foreground block text-xs">
-                            {lead.phone}
-                            {lead.preferredLocation !== null &&
-                              ` · ${lead.preferredLocation}`}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                          {formatBudgetRange(lead.budgetMin, lead.budgetMax)}
-                        </td>
-                        <td className="px-6 py-4">
-                          <span
-                            className={cn(
-                              "inline-flex rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap",
-                              LEAD_STATUS_CLASSES[lead.status],
-                            )}
-                          >
-                            {LEAD_STATUS_LABELS[lead.status]}
-                          </span>
-                        </td>
-                        <td
-                          className={cn(
-                            "px-6 py-4",
-                            LEAD_PRIORITY_CLASSES[lead.priority],
-                          )}
-                        >
-                          {LEAD_PRIORITY_LABELS[lead.priority]}
-                        </td>
-                        {seesAll && (
-                          <td className="text-muted-foreground px-6 py-4">
-                            {lead.assignedUserName ?? "Unassigned"}
-                          </td>
-                        )}
-                        <td className="text-muted-foreground px-6 py-4 whitespace-nowrap">
-                          {formatDistanceToNow(lead.createdAt)} ago
-                          <span className="block text-xs">
-                            {LEAD_SOURCE_LABELS[lead.source]}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
+          <LeadsTable
+            leads={result.leads}
+            seesAll={seesAll}
+            canDelete={canDelete}
+          />
 
           <Pagination
             page={result.page}

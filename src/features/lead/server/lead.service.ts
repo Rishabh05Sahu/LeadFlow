@@ -1,4 +1,5 @@
 import {
+  CampaignEntryStatus,
   LeadActivityType,
   LeadStatus,
   NotificationType,
@@ -124,10 +125,17 @@ const SUMMARY_SELECT = {
  * Filtering happens in the database, never in memory: a consultancy with
  * 50,000 leads must not load them all to show twenty.
  */
-export async function listLeads(
+/**
+ * The `where` the leads list resolves to, scope and filters combined.
+ *
+ * Exported because a bulk action has to dial exactly the leads the list is
+ * showing. Rebuilding the filter separately is how the two quietly drift, and
+ * "it called someone who wasn't on my screen" is not a bug anyone forgives.
+ */
+export function leadFilterWhere(
   context: OrgContext,
   filters: LeadFilters,
-): Promise<LeadListResult> {
+): Prisma.LeadWhereInput {
   const where: Prisma.LeadWhereInput = { ...leadScope(context) };
 
   if (filters.status !== undefined) {
@@ -155,6 +163,15 @@ export async function listLeads(
       { city: { contains: search, mode: "insensitive" } },
     ];
   }
+
+  return where;
+}
+
+export async function listLeads(
+  context: OrgContext,
+  filters: LeadFilters,
+): Promise<LeadListResult> {
+  const where = leadFilterWhere(context, filters);
 
   const page = Math.max(1, filters.page);
 
@@ -639,6 +656,99 @@ export async function deleteLead(
     entityId: existing.id,
     metadata: { name: existing.name },
   });
+}
+
+export interface DeleteLeadsResult {
+  /** Leads actually removed. */
+  deleted: number;
+  /**
+   * Ids the caller asked for that were not theirs to delete — already gone,
+   * another tenant's, or another agent's. Reported rather than thrown on, so
+   * one stale id from an open tab cannot fail the whole request.
+   */
+  missed: number;
+  /** Queued campaign calls dropped because their lead no longer exists. */
+  callsCancelled: number;
+}
+
+/**
+ * Soft-deletes several leads at once.
+ *
+ * Resolves the ids under the caller's own scope before touching anything, so a
+ * hand-edited request cannot reach a lead the caller could not open by hand —
+ * the same rule the single delete follows, applied to a list.
+ *
+ * Audited one row per lead rather than one row per request: the audit log
+ * answers "what happened to this buyer", and a single "deleted 40 leads" entry
+ * cannot answer it for any of them.
+ */
+export async function deleteLeads(
+  context: OrgContext,
+  ids: readonly string[],
+): Promise<DeleteLeadsResult> {
+  // Duplicates in the payload would inflate every count that follows.
+  const requested = [...new Set(ids)];
+
+  const leads = await prisma.lead.findMany({
+    where: { ...leadScope(context), id: { in: requested } },
+    select: { id: true, name: true },
+  });
+
+  if (leads.length === 0) {
+    throw new NotFoundError("Lead");
+  }
+
+  const deletableIds = leads.map((lead) => lead.id);
+  const now = new Date();
+
+  const { callsCancelled } = await prisma.$transaction(async (tx) => {
+    await tx.lead.updateMany({
+      where: { id: { in: deletableIds } },
+      data: { deletedAt: now },
+    });
+
+    // A deleted buyer must not still be waiting in a campaign queue: the
+    // dialler reads entries, not leads, and would happily ring someone the
+    // consultancy has just removed. Calls already on the phone are left alone —
+    // they are mid-conversation, and their report settles them normally.
+    const cancelled = await tx.callCampaignEntry.updateMany({
+      where: {
+        leadId: { in: deletableIds },
+        status: CampaignEntryStatus.QUEUED,
+      },
+      data: {
+        status: CampaignEntryStatus.SKIPPED,
+        reason: "Lead was deleted before we reached them",
+        finishedAt: now,
+      },
+    });
+
+    return { callsCancelled: cancelled.count };
+  });
+
+  log.info(
+    { count: deletableIds.length, callsCancelled },
+    "leads deleted in bulk",
+  );
+
+  // Sequential on purpose: `recordAudit` reads request headers, and it already
+  // swallows its own failures, so a slow audit must not take the delete with it.
+  for (const lead of leads) {
+    await recordAudit({
+      organizationId: context.organizationId,
+      actorId: context.userId,
+      action: "lead.deleted",
+      entityType: "Lead",
+      entityId: lead.id,
+      metadata: { name: lead.name, bulk: true },
+    });
+  }
+
+  return {
+    deleted: deletableIds.length,
+    missed: requested.length - deletableIds.length,
+    callsCancelled,
+  };
 }
 
 /** Turns an enum member into readable text for activity summaries. */

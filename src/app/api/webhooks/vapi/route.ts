@@ -2,7 +2,15 @@ import { CallProvider } from "@prisma/client";
 import { NextResponse } from "next/server";
 
 import { createLogger } from "@/lib/logger";
-import { ingestCallReport } from "@/features/call/server/call-ingest.service";
+import {
+  advanceCampaign,
+  finishCampaignEntry,
+} from "@/features/call/server/campaign.service";
+import { failureNote } from "@/features/call/call-status-policy";
+import {
+  ingestCallReport,
+  reconcileCallStatus,
+} from "@/features/call/server/call-ingest.service";
 import {
   resolveInboundCaller,
   resolveOrganizationByPhoneNumber,
@@ -77,6 +85,38 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ results });
   }
 
+  // A call that dies before it rings — an unverified number, a barred
+  // destination — never sends an end-of-call report. Its status update is the
+  // only word we get, so it is what settles the call and frees the campaign
+  // slot the call was holding.
+  if (message.kind === "status") {
+    if (message.providerCallId === undefined || message.status === undefined) {
+      return NextResponse.json({ received: true });
+    }
+
+    const { failed } = await reconcileCallStatus({
+      providerCallId: message.providerCallId,
+      status: message.status,
+      endedReason: message.endedReason ?? null,
+      endedMessage: message.endedMessage ?? null,
+    });
+
+    if (failed && message.campaignEntryId !== undefined) {
+      const settled = await finishCampaignEntry(message.campaignEntryId, null, {
+        reason: failureNote(
+          message.endedReason ?? null,
+          message.endedMessage ?? null,
+        ),
+      });
+
+      if (settled !== null) {
+        await advanceCampaign(settled.campaignId);
+      }
+    }
+
+    return NextResponse.json({ received: true });
+  }
+
   if (message.kind !== "report" || message.report === undefined) {
     return NextResponse.json({ received: true });
   }
@@ -115,6 +155,21 @@ export async function POST(request: Request): Promise<NextResponse> {
         { providerCallId: message.report.providerCallId },
         "vapi report dropped",
       );
+    }
+
+    // A campaign call finishing is what releases the next one. Done after the
+    // ingest so the entry is never marked complete for a report that failed to
+    // store, and outside its transaction so a campaign that cannot advance
+    // still leaves the call itself recorded.
+    if (message.campaignEntryId !== undefined) {
+      const finished = await finishCampaignEntry(
+        message.campaignEntryId,
+        ingested?.callId ?? null,
+      );
+
+      if (finished !== null) {
+        await advanceCampaign(finished.campaignId);
+      }
     }
   } catch (error) {
     // A 500 makes Vapi retry, which is right for a transient database failure —

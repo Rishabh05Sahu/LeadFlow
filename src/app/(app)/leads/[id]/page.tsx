@@ -255,10 +255,14 @@ export default async function LeadDetailPage({
                         </p>
                       )}
 
+                      {/* Served through the app, not straight from the
+                          provider: its URL is a private bucket path that will
+                          not play, and the signed form expires. */}
                       {call.recordingUrl !== null && (
                         <audio
                           controls
-                          src={call.recordingUrl}
+                          preload="none"
+                          src={`/api/calls/${call.id}/recording`}
                           className="mt-2 w-full"
                         >
                           Your browser cannot play this recording.

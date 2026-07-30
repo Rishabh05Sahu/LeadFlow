@@ -5,7 +5,10 @@ import { prisma } from "@/server/db/prisma";
 import type { OrgContext } from "@/server/auth/context";
 import { recordAudit } from "@/server/services/audit.service";
 
-import type { UpdateOrganizationInput } from "@/features/organization/schemas/organization.schema";
+import type {
+  UpdateCallingSettingsInput,
+  UpdateOrganizationInput,
+} from "@/features/organization/schemas/organization.schema";
 
 export interface OrganizationSummary {
   id: string;
@@ -16,6 +19,11 @@ export interface OrganizationSummary {
   address: string | null;
   timezone: string;
   currency: string;
+  /** Start of the window the AI may call in, inclusive, in `timezone`. */
+  callingHoursStart: number;
+  /** End of that window, exclusive. */
+  callingHoursEnd: number;
+  autoCallNewLeads: boolean;
   subscriptionPlan: string;
   subscriptionStatus: string;
   memberCount: number;
@@ -44,6 +52,9 @@ export async function getOrganization(
       address: true,
       timezone: true,
       currency: true,
+      callingHoursStart: true,
+      callingHoursEnd: true,
+      autoCallNewLeads: true,
       subscriptionPlan: true,
       subscriptionStatus: true,
       createdAt: true,
@@ -130,4 +141,54 @@ export async function updateOrganization(
 function blankToNull(value: string | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed === undefined || trimmed === "" ? null : trimmed;
+}
+
+/**
+ * Updates when the AI may call, and whether it calls new leads unprompted.
+ *
+ * Audited like any other settings change, and with the previous window
+ * recorded: "why did it stop calling at six" is a question somebody will ask,
+ * and the answer is usually that a person moved the boundary.
+ */
+export async function updateCallingSettings(
+  context: OrgContext,
+  input: UpdateCallingSettingsInput,
+): Promise<void> {
+  const existing = await prisma.organization.findFirst({
+    where: { id: context.organizationId, deletedAt: null },
+    select: {
+      callingHoursStart: true,
+      callingHoursEnd: true,
+      autoCallNewLeads: true,
+    },
+  });
+
+  if (existing === null) {
+    throw new NotFoundError("Organization");
+  }
+
+  await prisma.organization.update({
+    where: { id: context.organizationId },
+    data: {
+      callingHoursStart: input.callingHoursStart,
+      callingHoursEnd: input.callingHoursEnd,
+      autoCallNewLeads: input.autoCallNewLeads,
+    },
+  });
+
+  await recordAudit({
+    organizationId: context.organizationId,
+    actorId: context.userId,
+    action: "organization.calling_settings_updated",
+    entityType: "Organization",
+    entityId: context.organizationId,
+    metadata: {
+      before: existing,
+      after: {
+        callingHoursStart: input.callingHoursStart,
+        callingHoursEnd: input.callingHoursEnd,
+        autoCallNewLeads: input.autoCallNewLeads,
+      },
+    },
+  });
 }

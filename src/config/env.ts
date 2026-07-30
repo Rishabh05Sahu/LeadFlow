@@ -43,6 +43,13 @@ export const env = createEnv({
     VAPI_PHONE_NUMBER_ID: z.string().min(1).optional(),
     /** Shared secret Vapi returns on every webhook, so deliveries can be verified. */
     VAPI_WEBHOOK_SECRET: z.string().min(16).optional(),
+
+    /**
+     * Authenticates the scheduled jobs route. Without it the route refuses
+     * every request, which is the right default: an unauthenticated endpoint
+     * that dials buyers is worse than one that never runs.
+     */
+    CRON_SECRET: z.string().min(16).optional(),
   },
 
   client: {
@@ -63,6 +70,7 @@ export const env = createEnv({
     VAPI_ASSISTANT_ID: process.env.VAPI_ASSISTANT_ID,
     VAPI_PHONE_NUMBER_ID: process.env.VAPI_PHONE_NUMBER_ID,
     VAPI_WEBHOOK_SECRET: process.env.VAPI_WEBHOOK_SECRET,
+    CRON_SECRET: process.env.CRON_SECRET,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
   },
 

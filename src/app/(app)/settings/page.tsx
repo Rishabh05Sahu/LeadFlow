@@ -12,6 +12,7 @@ import {
 import { hasPermission } from "@/lib/auth/permissions";
 import { requirePermission } from "@/server/auth/context";
 
+import { CallingSettingsForm } from "@/features/organization/components/calling-settings-form";
 import { OrganizationForm } from "@/features/organization/components/organization-form";
 import { getOrganization } from "@/features/organization/server/organization.service";
 
@@ -56,6 +57,28 @@ export default async function SettingsPage() {
               address: organization.address ?? undefined,
               timezone: organization.timezone,
               currency: organization.currency,
+            }}
+          />
+        </CardContent>
+      </Card>
+
+      <Card className="mt-6 max-w-2xl">
+        <CardHeader>
+          <CardTitle className="text-base">Calling</CardTitle>
+          <CardDescription>
+            When the AI is allowed to phone buyers. This is what decides whether
+            a campaign dials now or waits.
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent>
+          <CallingSettingsForm
+            canEdit={canEdit}
+            timezone={organization.timezone}
+            defaultValues={{
+              callingHoursStart: organization.callingHoursStart,
+              callingHoursEnd: organization.callingHoursEnd,
+              autoCallNewLeads: organization.autoCallNewLeads,
             }}
           />
         </CardContent>

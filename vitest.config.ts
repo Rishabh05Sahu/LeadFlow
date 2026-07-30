@@ -11,7 +11,15 @@ export default defineConfig({
     globals: false,
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     // Playwright specs are driven by `pnpm test:e2e`, not by Vitest.
-    exclude: ["node_modules/**", "e2e/**", ".next/**"],
+    // Integration specs talk to a real database and take minutes; they run on
+    // their own config via `pnpm test:integration`, so the unit suite stays
+    // fast enough to run on every save.
+    exclude: [
+      "node_modules/**",
+      "e2e/**",
+      ".next/**",
+      "src/**/*.integration.test.ts",
+    ],
     coverage: {
       provider: "v8",
       reporter: ["text", "html"],

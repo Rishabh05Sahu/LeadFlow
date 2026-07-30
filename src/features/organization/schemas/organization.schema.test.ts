@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { updateOrganizationSchema } from "@/features/organization/schemas/organization.schema";
+import { updateCallingSettingsSchema, updateOrganizationSchema } from "@/features/organization/schemas/organization.schema";
 
 /** A payload that passes, so each test can vary one field at a time. */
 const VALID = {
@@ -90,5 +90,72 @@ describe("updateOrganizationSchema", () => {
     // silently break `useForm`'s typing. Parsing must not reshape the value.
     const result = updateOrganizationSchema.parse(VALID);
     expect(result).toEqual(VALID);
+  });
+});
+
+describe("calling settings", () => {
+  const valid = {
+    callingHoursStart: 9,
+    callingHoursEnd: 20,
+    autoCallNewLeads: false,
+  };
+
+  it("accepts an ordinary working window", () => {
+    expect(updateCallingSettingsSchema.safeParse(valid).success).toBe(true);
+  });
+
+  it("allows a window that closes at midnight", () => {
+    // 24 is the exclusive end of the day, not an invalid 25th hour.
+    expect(
+      updateCallingSettingsSchema.safeParse({ ...valid, callingHoursEnd: 24 })
+        .success,
+    ).toBe(true);
+  });
+
+  it("rejects a window with no width", () => {
+    // Start equal to end would either call always or never, depending on how
+    // the check reads it. Neither is what anybody meant.
+    const result = updateCallingSettingsSchema.safeParse({
+      ...valid,
+      callingHoursStart: 9,
+      callingHoursEnd: 9,
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects hours outside the clock", () => {
+    expect(
+      updateCallingSettingsSchema.safeParse({ ...valid, callingHoursStart: 24 })
+        .success,
+    ).toBe(false);
+    expect(
+      updateCallingSettingsSchema.safeParse({ ...valid, callingHoursEnd: 25 })
+        .success,
+    ).toBe(false);
+    expect(
+      updateCallingSettingsSchema.safeParse({ ...valid, callingHoursStart: -1 })
+        .success,
+    ).toBe(false);
+  });
+
+  it("rejects a fractional hour", () => {
+    expect(
+      updateCallingSettingsSchema.safeParse({
+        ...valid,
+        callingHoursStart: 9.5,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("coerces the numbers a select sends as strings", () => {
+    const result = updateCallingSettingsSchema.safeParse({
+      callingHoursStart: "9",
+      callingHoursEnd: "20",
+      autoCallNewLeads: true,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.data?.callingHoursStart).toBe(9);
   });
 });

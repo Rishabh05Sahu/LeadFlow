@@ -11,6 +11,7 @@ import {
   changeLeadStatusSchema,
   createLeadSchema,
   deleteLeadSchema,
+  deleteLeadsSchema,
   updateLeadSchema,
 } from "@/features/lead/schemas/lead.schema";
 import {
@@ -18,7 +19,9 @@ import {
   changeLeadStatus,
   createLead,
   deleteLead,
+  deleteLeads,
   updateLead,
+  type DeleteLeadsResult,
 } from "@/features/lead/server/lead.service";
 
 /** Creates a lead. Requires `lead:create`. */
@@ -100,5 +103,31 @@ export async function deleteLeadAction(
 
     revalidatePath("/leads");
     return null;
+  });
+}
+
+/**
+ * Soft-deletes several leads at once. Requires `lead:delete`.
+ *
+ * The same permission as deleting one: this is the same decision taken in
+ * bulk, and the service resolves every id under the caller's own scope.
+ */
+export async function deleteLeadsAction(
+  input: unknown,
+): Promise<ActionResult<DeleteLeadsResult>> {
+  return withErrorHandling("lead.deleteMany", async () => {
+    const context = await requirePermission("lead:delete");
+    const { ids } = deleteLeadsSchema.parse(input);
+
+    const result = await deleteLeads(context, ids);
+
+    revalidatePath("/leads");
+    revalidatePath("/pipeline");
+    // A cancelled campaign call changes what the campaign pages show.
+    if (result.callsCancelled > 0) {
+      revalidatePath("/campaigns");
+    }
+
+    return result;
   });
 }

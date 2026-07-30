@@ -54,3 +54,40 @@ export const updateOrganizationSchema = z.object({
 });
 
 export type UpdateOrganizationInput = z.infer<typeof updateOrganizationSchema>;
+
+/**
+ * When the AI is allowed to ring buyers, and whether it does so unprompted.
+ *
+ * Separate from the profile schema because it is a different decision with
+ * different consequences: getting the company address wrong is embarrassing,
+ * getting this wrong phones people at three in the morning.
+ *
+ * Hours are whole numbers in the organization's own timezone, `start`
+ * inclusive and `end` exclusive — the same convention the calling-hours check
+ * applies, so what is stored is what is enforced.
+ */
+export const updateCallingSettingsSchema = z
+  .object({
+    callingHoursStart: z.coerce
+      .number()
+      .int("Use a whole hour.")
+      .min(0, "Hours run from 0 to 23.")
+      .max(23, "Hours run from 0 to 23."),
+
+    callingHoursEnd: z.coerce
+      .number()
+      .int("Use a whole hour.")
+      .min(1, "The end hour runs from 1 to 24.")
+      .max(24, "The end hour runs from 1 to 24."),
+
+    /** Whether a newly created lead is rung the moment it is saved. */
+    autoCallNewLeads: z.boolean(),
+  })
+  .refine((value) => value.callingHoursStart !== value.callingHoursEnd, {
+    message: "Choose a window — the start and end cannot be the same hour.",
+    path: ["callingHoursEnd"],
+  });
+
+export type UpdateCallingSettingsInput = z.infer<
+  typeof updateCallingSettingsSchema
+>;

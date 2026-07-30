@@ -112,6 +112,14 @@ const endOfCallReportSchema = z.object({
 const statusUpdateSchema = z.object({
   type: z.literal("status-update"),
   status: z.string().optional(),
+  /** Present once the call is over; how it ended, in the provider's words. */
+  endedReason: z.string().optional(),
+  /**
+   * The underlying carrier's explanation, when there is one. This is where a
+   * genuinely useful sentence lives — "the number is unverified", say — as
+   * opposed to the machine-readable reason beside it.
+   */
+  endedMessage: z.string().optional(),
   call: callSchema,
 });
 
@@ -127,7 +135,16 @@ export interface ParsedVapiMessage {
   organizationId?: string;
   leadId?: string;
   agentId?: string;
+  /**
+   * Set only on calls a campaign placed. Its presence is what tells the
+   * webhook to release the campaign's next call.
+   */
+  campaignEntryId?: string;
   status?: string;
+  /** How the call ended, on a status update that reports one. */
+  endedReason?: string;
+  /** The carrier's own explanation of a failure, when it gives one. */
+  endedMessage?: string;
   providerCallId?: string;
   /** The raw message, passed to the tool dispatcher. */
   raw?: unknown;
@@ -165,17 +182,25 @@ export function parseVapiMessage(payload: unknown): ParsedVapiMessage {
 
   if (message.type === "status-update") {
     const parsed = statusUpdateSchema.safeParse(message);
-    return parsed.success
-      ? {
-          kind: "status",
-          status: parsed.data.status,
-          providerCallId: parsed.data.call.id,
-          organizationId: metaString(
-            parsed.data.call.metadata,
-            "organizationId",
-          ),
-        }
-      : { kind: "ignored" };
+    if (!parsed.success) {
+      return { kind: "ignored" };
+    }
+
+    const { call } = parsed.data;
+
+    return {
+      kind: "status",
+      status: parsed.data.status,
+      endedReason: parsed.data.endedReason,
+      endedMessage: parsed.data.endedMessage,
+      providerCallId: call.id,
+      organizationId: metaString(call.metadata, "organizationId"),
+      leadId: metaString(call.metadata, "leadId"),
+      agentId: metaString(call.metadata, "agentId"),
+      // Carried so a call that dies before it rings can release the campaign
+      // slot it is holding, instead of waiting on the stale-entry sweeper.
+      campaignEntryId: metaString(call.metadata, "campaignEntryId"),
+    };
   }
 
   if (message.type === "tool-calls") {
@@ -212,6 +237,7 @@ export function parseVapiMessage(payload: unknown): ParsedVapiMessage {
     organizationId: metaString(data.call.metadata, "organizationId"),
     leadId: metaString(data.call.metadata, "leadId"),
     agentId: metaString(data.call.metadata, "agentId"),
+    campaignEntryId: metaString(data.call.metadata, "campaignEntryId"),
     report: {
       providerCallId: data.call.id,
       // `outboundPhoneCall` is Vapi's type for a call we placed.

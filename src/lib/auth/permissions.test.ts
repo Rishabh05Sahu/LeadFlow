@@ -107,6 +107,35 @@ describe("least privilege", () => {
     }
   });
 
+  it("reserves bulk calling for roles that answer for the spend", () => {
+    // One click dials a whole list and cannot be taken back, so it is a
+    // supervisory decision — deliberately narrower than placing one call.
+    for (const role of [
+      UserRole.SALES_EXECUTIVE,
+      UserRole.RECEPTIONIST,
+      UserRole.VIEWER,
+    ]) {
+      expect(hasPermission(role, "call:bulk_place")).toBe(false);
+    }
+
+    for (const role of [
+      UserRole.PLATFORM_OWNER,
+      UserRole.ORG_ADMIN,
+      UserRole.SALES_MANAGER,
+    ]) {
+      expect(hasPermission(role, "call:bulk_place")).toBe(true);
+    }
+  });
+
+  it("never grants bulk calling without the single-call permission", () => {
+    // Bulk dialling is an escalation of `call:place`, not a way around it.
+    for (const role of Object.values(UserRole)) {
+      if (hasPermission(role, "call:bulk_place")) {
+        expect(hasPermission(role, "call:place")).toBe(true);
+      }
+    }
+  });
+
   it("excludes the platform owner from invitable roles", () => {
     expect(ASSIGNABLE_ROLES).not.toContain(UserRole.PLATFORM_OWNER);
   });

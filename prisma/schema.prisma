@@ -117,6 +117,7 @@ model Organization {
   appointments  Appointment[]
   notifications Notification[]
   calls         Call[]
+  campaigns     CallCampaign[]
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -161,6 +162,7 @@ model User {
   createdAppointments  Appointment[]  @relation("CreatedAppointments")
   notifications        Notification[] @relation("Notifications")
   calls                Call[]         @relation("AgentCalls")
+  startedCampaigns     CallCampaign[] @relation("StartedCampaigns")
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -415,10 +417,11 @@ model Lead {
   /// Required when CLOSED_LOST, so lost-reason analytics are possible.
   lostReason      String?
 
-  activities   LeadActivity[]
-  tasks        Task[]
-  appointments Appointment[]
-  calls        Call[]
+  activities      LeadActivity[]
+  tasks           Task[]
+  appointments    Appointment[]
+  calls           Call[]
+  campaignEntries CallCampaignEntry[]
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -893,6 +896,8 @@ model Call {
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
+  campaignEntries CallCampaignEntry[]
+
   // "What has this lead been told" and "what did this agent do today" are the
   // two questions asked of this table.
   @@index([organizationId, startedAt])
@@ -900,4 +905,126 @@ model Call {
   @@index([leadId, startedAt])
   @@index([organizationId, outcome])
   @@map("calls")
+}
+
+// ---------------------------------------------------------------------------
+// Bulk calling campaigns
+// ---------------------------------------------------------------------------
+
+enum CampaignStatus {
+  /// Built, but not dialling yet — waiting for the time it was set for.
+  SCHEDULED
+  RUNNING
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+/// Why a campaign stopped dialling. Recorded rather than inferred, because
+/// only a campaign the *system* paused may resume itself — one a person paused
+/// stays paused until that person says otherwise.
+enum CampaignPauseReason {
+  MANUAL
+  OUTSIDE_HOURS
+  NO_PROVIDER
+}
+
+enum CampaignEntryStatus {
+  QUEUED
+  /// Handed to the provider; waiting for the end-of-call report.
+  DIALING
+  DONE
+  /// Never dialled — no phone number, or the lead was already called recently.
+  SKIPPED
+  /// Dialled or attempted, and the attempt did not produce a report.
+  FAILED
+}
+
+/// A list of leads the AI dials, a few at a time, until the list is finished.
+///
+/// Deliberately a stored work queue rather than a loop: a call takes minutes
+/// and its result arrives over a webhook, so nothing can hold a request open
+/// while a campaign runs. Progress is made by the webhook that reports each
+/// finished call, and by a sweeper for the calls that never report at all.
+model CallCampaign {
+  id String @id @default(uuid()) @db.Uuid
+
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  /// Who pressed the button. Null once that user is removed — the campaign and
+  /// its call history outlive them.
+  startedById String? @db.Uuid
+  startedBy   User?   @relation("StartedCampaigns", fields: [startedById], references: [id], onDelete: SetNull)
+
+  name String
+
+  status      CampaignStatus       @default(RUNNING)
+  pauseReason CampaignPauseReason?
+
+  /// How many calls may be in flight at once. One is a strict queue; higher
+  /// values trade control for speed, bounded by what the provider plan allows.
+  concurrency Int @default(3)
+
+  /// When the campaign should begin dialling. Null means it began at once.
+  ///
+  /// Stored as an instant rather than a wall-clock time: "9am" is meaningless
+  /// without saying whose 9am, and the consultancy's timezone already lives on
+  /// the organization.
+  scheduledFor DateTime?
+
+  entries CallCampaignEntry[]
+
+  completedAt DateTime?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, status])
+  /// The sweeper's query: every campaign still owed work, across all tenants.
+  @@index([status])
+  /// Lets the sweeper find the scheduled campaigns whose time has come.
+  @@index([status, scheduledFor])
+  @@map("call_campaigns")
+}
+
+/// One lead's place in a campaign.
+model CallCampaignEntry {
+  id String @id @default(uuid()) @db.Uuid
+
+  organizationId String @db.Uuid
+
+  campaignId String       @db.Uuid
+  campaign   CallCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  leadId String @db.Uuid
+  lead   Lead   @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  /// The call this entry produced. `SetNull` so a deleted call does not take
+  /// the record of the attempt with it.
+  callId String? @db.Uuid
+  call   Call?   @relation(fields: [callId], references: [id], onDelete: SetNull)
+
+  status CampaignEntryStatus @default(QUEUED)
+
+  /// Why the entry was skipped or failed, in words a user can act on.
+  reason String?
+
+  dialedAt   DateTime?
+  finishedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  /// A lead appears at most once in a campaign, so a retried start cannot
+  /// dial the same buyer twice.
+  @@unique([campaignId, leadId])
+  @@index([campaignId, status])
+  @@index([organizationId])
+  @@index([leadId])
+  /// Lets the sweeper find calls that were dialled and never reported back.
+  @@index([status, dialedAt])
+  @@map("call_campaign_entries")
 }

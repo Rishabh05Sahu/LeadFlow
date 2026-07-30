@@ -127,6 +127,25 @@ export const assignLeadSchema = z.object({
 
 export const deleteLeadSchema = z.object({ id: z.string().uuid() });
 
+/**
+ * Most leads one bulk delete may remove.
+ *
+ * Matches a full page of the list several times over, so clearing a filtered
+ * view is never a fight, while still keeping a mis-click from taking out a
+ * whole database in one request.
+ */
+export const MAX_BULK_DELETE = 200;
+
+export const deleteLeadsSchema = z.object({
+  ids: z
+    .array(z.string().uuid())
+    .min(1, "Select at least one lead.")
+    .max(
+      MAX_BULK_DELETE,
+      `You can delete at most ${String(MAX_BULK_DELETE)} leads at a time.`,
+    ),
+});
+
 /** Filters for the lead list. Every field is optional and safe to omit. */
 export const leadFiltersSchema = z.object({
   search: optionalText(100),

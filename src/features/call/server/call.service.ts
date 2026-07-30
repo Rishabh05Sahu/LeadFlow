@@ -11,6 +11,7 @@ import {
 import { ConflictError, NotFoundError } from "@/lib/errors";
 import { createLogger } from "@/lib/logger";
 import type { OrgContext } from "@/server/auth/context";
+import { env } from "@/config/env";
 import { prisma } from "@/server/db/prisma";
 import { canSeeAll, ownerScope } from "@/server/scope";
 import { recordAudit } from "@/server/services/audit.service";
@@ -435,4 +436,79 @@ export async function placeAiCall(
   });
 
   return { providerCallId: result.providerCallId };
+}
+
+/**
+ * A URL that will actually play a call's recording, fetched fresh.
+ *
+ * The provider stores recordings in a private bucket. The URL it puts on the
+ * end-of-call report is the raw object path, which returns "Authorization"
+ * rather than audio — so what is in the database can never be played directly.
+ * The playable form is a signed URL, and a signed URL expires, which is why it
+ * is fetched on demand here instead of being stored once and rotting.
+ *
+ * Scoped like every other read: a call belonging to another tenant — or, for a
+ * sales executive, to another agent — is NotFound rather than forbidden.
+ *
+ * @throws {NotFoundError} when the call is not the caller's, or has no recording.
+ */
+export async function getRecordingUrl(
+  context: OrgContext,
+  callId: string,
+): Promise<string> {
+  const call = await prisma.call.findFirst({
+    where: { ...callScope(context), id: callId },
+    select: { id: true, providerCallId: true, recordingUrl: true },
+  });
+
+  if (call === null || call.providerCallId === null) {
+    throw new NotFoundError("Recording");
+  }
+
+  const apiKey = env.VAPI_API_KEY;
+
+  if (apiKey === undefined) {
+    throw new NotFoundError("Recording");
+  }
+
+  const response = await fetch(
+    `https://api.vapi.ai/call/${call.providerCallId}`,
+    {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+
+  if (!response.ok) {
+    log.error(
+      { callId, status: response.status },
+      "could not fetch a recording url from the provider",
+    );
+    throw new NotFoundError("Recording");
+  }
+
+  const body: unknown = await response.json();
+  const artifact = (body as { artifact?: Record<string, unknown> }).artifact;
+
+  // Mono is the combined track — both sides of the conversation in one file,
+  // which is what someone reviewing a call wants. Stereo splits the speakers
+  // and is for analysis tooling.
+  const signed =
+    pickUrl(artifact, "presignedMonoUrl") ??
+    pickUrl(artifact, "presignedStereoUrl");
+
+  if (signed === null) {
+    throw new NotFoundError("Recording");
+  }
+
+  return signed;
+}
+
+/** Reads a URL-shaped string from the provider's artifact bag. */
+function pickUrl(
+  artifact: Record<string, unknown> | undefined,
+  key: string,
+): string | null {
+  const value = artifact?.[key];
+  return typeof value === "string" && value.startsWith("http") ? value : null;
 }

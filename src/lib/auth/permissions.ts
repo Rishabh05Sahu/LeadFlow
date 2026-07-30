@@ -42,6 +42,12 @@ export const PERMISSIONS = [
   "call:read_all",
   "call:log",
   "call:place",
+  /**
+   * Dialling a whole list at once. Separate from `call:place` because it is a
+   * different kind of decision: one click spends real money on many buyers and
+   * cannot be taken back once the calls are out.
+   */
+  "call:bulk_place",
 
   "task:read",
   "task:read_all",
@@ -95,6 +101,7 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "call:read_all",
     "call:log",
     "call:place",
+    "call:bulk_place",
     "task:read",
     "task:read_all",
     "task:create",
@@ -129,6 +136,7 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "call:read_all",
     "call:log",
     "call:place",
+    "call:bulk_place",
     "task:read",
     "task:read_all",
     "task:create",
