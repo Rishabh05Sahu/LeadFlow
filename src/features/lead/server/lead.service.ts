@@ -18,6 +18,7 @@ import { notify } from "@/server/services/notification.service";
 
 import type {
   CreateLeadInput,
+  FollowUpWindow,
   LeadFilters,
   UpdateLeadInput,
 } from "@/features/lead/schemas/lead.schema";
@@ -164,7 +165,32 @@ export function leadFilterWhere(
     ];
   }
 
+  if (filters.followUp !== undefined) {
+    where.nextFollowUpAt = followUpWindow(filters.followUp);
+  }
+
   return where;
+}
+
+/**
+ * Turns a follow-up window into a date bound.
+ *
+ * Every window is "due at or before X", so each one contains the ones before
+ * it: a lead whose callback is overdue still appears under "due this week".
+ * That is what makes the filter usable as a calling list — narrowing it never
+ * hides someone more urgent.
+ */
+function followUpWindow(
+  window: FollowUpWindow,
+  now: Date = new Date(),
+): Prisma.DateTimeFilter {
+  if (window === "overdue") {
+    return { lt: now };
+  }
+
+  const hours = window === "today" ? 24 : 24 * 7;
+
+  return { lte: new Date(now.getTime() + hours * 3_600_000) };
 }
 
 export async function listLeads(

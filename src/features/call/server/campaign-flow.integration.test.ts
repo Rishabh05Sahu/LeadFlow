@@ -69,6 +69,12 @@ const {
   deleteCampaign,
   listCampaigns,
 } = await import("@/features/call/server/campaign.service");
+const {
+  createSchedule,
+  runDueSchedules,
+  listSchedules,
+  setScheduleActive,
+} = await import("@/features/call/server/campaign-schedule.service");
 
 const created: string[] = [];
 
@@ -150,6 +156,7 @@ afterAll(async () => {
   for (const orgId of created) {
     await prisma.callCampaignEntry.deleteMany({ where: { organizationId: orgId } });
     await prisma.callCampaign.deleteMany({ where: { organizationId: orgId } });
+    await prisma.campaignSchedule.deleteMany({ where: { organizationId: orgId } });
     await prisma.call.deleteMany({ where: { organizationId: orgId } });
     await prisma.leadActivity.deleteMany({ where: { organizationId: orgId } });
     await prisma.task.deleteMany({ where: { organizationId: orgId } });
@@ -652,5 +659,126 @@ describe("campaign flow — delete", () => {
 
     const after = await prisma.call.count({ where: { organizationId: orgId } });
     expect(after).toBe(before);
+  });
+});
+
+describe("campaign flow — recurring schedules", () => {
+  /** A schedule due right now, whatever the clock says. */
+  async function dueNow(context: OrgContext, name: string) {
+    const schedule = await createSchedule(context, {
+      name,
+      filters: {},
+      concurrency: 2,
+      skipCalledWithinHours: 0,
+      hour: 10,
+      minute: 0,
+      daysOfWeek: [],
+    });
+
+    await prisma.campaignSchedule.update({
+      where: { id: schedule.id },
+      data: { nextRunAt: new Date(Date.now() - 60_000) },
+    });
+
+    return schedule;
+  }
+
+  it("builds a campaign when its time comes", async () => {
+    const { context } = await seed({ leadCount: 3, callingHours: ALWAYS_OPEN });
+    await dueNow(context, "Daily follow-ups");
+
+    const result = await runDueSchedules();
+
+    expect(result.started).toBeGreaterThanOrEqual(1);
+    const campaigns = await listCampaigns(context);
+    expect(campaigns.length).toBe(1);
+    expect(campaigns[0]!.total).toBe(3);
+    expect(dialled.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("moves its next run forward instead of firing again", async () => {
+    // The failure that would matter most: a schedule that leaves its due time
+    // in the past dials the list on every sweep, forever.
+    const { context } = await seed({ leadCount: 2, callingHours: ALWAYS_OPEN });
+    await dueNow(context, "Repeat guard");
+
+    await runDueSchedules();
+    const after = await listSchedules(context);
+    expect(after[0]!.nextRunAt!.getTime()).toBeGreaterThan(Date.now());
+
+    dialled.length = 0;
+    const second = await runDueSchedules();
+
+    expect(second.started).toBe(0);
+    expect(dialled).toHaveLength(0);
+  });
+
+  it("stays on when a run finds nobody due", async () => {
+    // A quiet morning is normal for a follow-up routine, not a fault.
+    const { context } = await seed({ leadCount: 1, callingHours: ALWAYS_OPEN });
+    await prisma.lead.deleteMany({
+      where: { organizationId: context.organizationId },
+    });
+    await dueNow(context, "Nobody due");
+
+    const result = await runDueSchedules();
+
+    expect(result.empty).toBeGreaterThanOrEqual(1);
+    const after = await listSchedules(context);
+    expect(after[0]!.active).toBe(true);
+  });
+
+  it("does not run a paused schedule", async () => {
+    const { context } = await seed({ leadCount: 2, callingHours: ALWAYS_OPEN });
+    const schedule = await dueNow(context, "Paused one");
+
+    await setScheduleActive(context, schedule.id, false);
+    dialled.length = 0;
+
+    const result = await runDueSchedules();
+
+    expect(result.started).toBe(0);
+    expect(dialled).toHaveLength(0);
+  });
+
+  it("recomputes the next run on resume rather than firing immediately", async () => {
+    // A schedule paused for a week has a stale due time in the past; waking it
+    // must not dial the moment it is switched back on.
+    const { context } = await seed({ leadCount: 2, callingHours: ALWAYS_OPEN });
+    const schedule = await dueNow(context, "Resumed");
+
+    await setScheduleActive(context, schedule.id, false);
+    await setScheduleActive(context, schedule.id, true);
+
+    const after = await listSchedules(context);
+    expect(after[0]!.nextRunAt!.getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it("stops itself when its author no longer has access", async () => {
+    // A schedule runs under its creator's scope. If that person is gone, it
+    // must stop rather than quietly run as somebody broader.
+    const { context, orgId } = await seed({
+      leadCount: 2,
+      callingHours: ALWAYS_OPEN,
+    });
+    await dueNow(context, "Orphaned");
+
+    await prisma.user.updateMany({
+      where: { organizationId: orgId },
+      data: { deletedAt: new Date() },
+    });
+
+    dialled.length = 0;
+    const result = await runDueSchedules();
+
+    expect(result.paused).toBeGreaterThanOrEqual(1);
+    expect(dialled).toHaveLength(0);
+
+    const still = await prisma.campaignSchedule.findFirstOrThrow({
+      where: { organizationId: orgId },
+      select: { active: true, pausedReason: true },
+    });
+    expect(still.active).toBe(false);
+    expect(still.pausedReason).toContain("no longer has access");
   });
 });

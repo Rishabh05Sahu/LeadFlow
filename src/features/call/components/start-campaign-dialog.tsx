@@ -31,7 +31,10 @@ import {
   MAX_CONCURRENCY,
 } from "@/features/call/campaign-policy";
 import { CAMPAIGN_PAUSE_LABELS } from "@/features/call/constants";
-import { startCampaignAction } from "@/features/call/server/campaign.actions";
+import {
+  createScheduleAction,
+  startCampaignAction,
+} from "@/features/call/server/campaign.actions";
 
 interface StartCampaignDialogProps {
   /** The filters the leads list is currently showing. */
@@ -90,7 +93,8 @@ export function StartCampaignDialog({
   const [name, setName] = useState("");
   const [concurrency, setConcurrency] = useState(String(DEFAULT_CONCURRENCY));
   const [skipHours, setSkipHours] = useState("24");
-  const [when, setWhen] = useState<"now" | "later">("now");
+  const [when, setWhen] = useState<"now" | "later" | "repeat">("now");
+  const [repeatHour, setRepeatHour] = useState("10");
   const [scheduledFor, setScheduledFor] = useState(defaultScheduleValue);
 
   const overCap = total > MAX_CAMPAIGN_LEADS;
@@ -101,10 +105,12 @@ export function StartCampaignDialog({
   const chosenHour =
     when === "now"
       ? new Date().getHours()
-      : (() => {
-          const parsed = new Date(scheduledFor);
-          return Number.isNaN(parsed.getTime()) ? null : parsed.getHours();
-        })();
+      : when === "repeat"
+        ? Number(repeatHour)
+        : (() => {
+            const parsed = new Date(scheduledFor);
+            return Number.isNaN(parsed.getTime()) ? null : parsed.getHours();
+          })();
 
   const outsideHours =
     chosenHour !== null &&
@@ -115,6 +121,32 @@ export function StartCampaignDialog({
 
     void (async () => {
       try {
+        if (when === "repeat") {
+          const result = await createScheduleAction({
+            name: name.trim() === "" ? "Daily follow-ups" : name.trim(),
+            filters,
+            concurrency: Number(concurrency),
+            skipCalledWithinHours: Number(skipHours),
+            hour: Number(repeatHour),
+            minute: 0,
+            daysOfWeek: [],
+          });
+
+          if (!result.success) {
+            toast.error(result.error);
+            return;
+          }
+
+          toast.success(`Set up: ${result.data.cadence}.`, {
+            description:
+              "It builds a fresh list from these filters every time it runs.",
+          });
+
+          setOpen(false);
+          router.push("/campaigns");
+          return;
+        }
+
         const result = await startCampaignAction({
           filters,
           ...(name.trim() === "" ? {} : { name: name.trim() }),
@@ -232,7 +264,7 @@ export function StartCampaignDialog({
 
             <div className="grid gap-2">
               <Label>When</Label>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <Button
                   type="button"
                   variant={when === "now" ? "default" : "outline"}
@@ -249,7 +281,16 @@ export function StartCampaignDialog({
                     setWhen("later");
                   }}
                 >
-                  Schedule
+                  Once, later
+                </Button>
+                <Button
+                  type="button"
+                  variant={when === "repeat" ? "default" : "outline"}
+                  onClick={() => {
+                    setWhen("repeat");
+                  }}
+                >
+                  Repeat daily
                 </Button>
               </div>
 
@@ -263,6 +304,28 @@ export function StartCampaignDialog({
                   }}
                   className="mt-1"
                 />
+              )}
+
+              {when === "repeat" && (
+                <div className="mt-1 grid gap-2">
+                  <Select value={repeatHour} onValueChange={setRepeatHour}>
+                    <SelectTrigger aria-label="Run every day at">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Array.from({ length: 24 }, (_, hour) => (
+                        <SelectItem key={hour} value={String(hour)}>
+                          Every day at {hourLabel(hour)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-muted-foreground text-xs">
+                    Each run rebuilds the list from these filters — so a
+                    follow-up schedule calls whoever is due that morning, not
+                    the {total} on screen today.
+                  </p>
+                </div>
               )}
 
               {outsideHours && (
@@ -307,12 +370,14 @@ export function StartCampaignDialog({
               <Loader2 className="size-4 animate-spin" aria-hidden />
             )}
             {isSubmitting
-              ? when === "later"
-                ? "Scheduling…"
-                : "Starting…"
-              : when === "later"
-                ? "Schedule campaign"
-                : "Start calling"}
+              ? when === "now"
+                ? "Starting…"
+                : "Scheduling…"
+              : when === "now"
+                ? "Start calling"
+                : when === "later"
+                  ? "Schedule campaign"
+                  : "Set up daily run"}
           </Button>
         </DialogFooter>
       </DialogContent>

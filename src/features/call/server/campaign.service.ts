@@ -28,6 +28,7 @@ import {
 } from "@/features/call/campaign-policy";
 import { didConnect } from "@/features/call/follow-up-policy";
 import { isWithinCallingHours } from "@/features/call/server/auto-call.service";
+import { lastCallMemory } from "@/features/call/server/call-memory.service";
 import type { StartCampaignInput } from "@/features/call/schemas/campaign.schema";
 import { MAX_CAMPAIGN_LEADS_MESSAGE } from "@/features/call/schemas/campaign.schema";
 import { leadFiltersSchema } from "@/features/lead/schemas/lead.schema";
@@ -465,6 +466,7 @@ async function dialEntry(
         campaignId: target.campaignId,
         campaignEntryId: target.entryId,
         leadName: lead.name,
+        lastCall: await lastCallMemory(lead.id),
         budgetMin: lead.budgetMin === null ? "" : String(lead.budgetMin),
         budgetMax: lead.budgetMax === null ? "" : String(lead.budgetMax),
         preferredLocation: lead.preferredLocation ?? "",

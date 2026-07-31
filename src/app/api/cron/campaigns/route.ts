@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { env } from "@/config/env";
 import { createLogger } from "@/lib/logger";
 import { sweepCampaigns } from "@/features/call/server/campaign.service";
+import { runDueSchedules } from "@/features/call/server/campaign-schedule.service";
 
 const log = createLogger("cron-campaigns");
 
@@ -44,13 +45,23 @@ export async function GET(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Schedules first: a campaign they create should be advanced by the same
+  // sweep rather than waiting another five minutes to place its first call.
+  const schedules = await runDueSchedules();
   const result = await sweepCampaigns();
 
-  if (result.releasedEntries > 0 || result.resumedCampaigns > 0) {
-    log.info(result, "campaign sweep made progress");
+  const payload = { ...result, schedules };
+
+  if (
+    result.releasedEntries > 0 ||
+    result.resumedCampaigns > 0 ||
+    schedules.started > 0 ||
+    schedules.paused > 0
+  ) {
+    log.info(payload, "campaign sweep made progress");
   }
 
-  return NextResponse.json(result);
+  return NextResponse.json(payload);
 }
 
 /** Constant-time comparison, so a wrong secret cannot be found byte by byte. */

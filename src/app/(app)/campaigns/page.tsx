@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { requirePermission } from "@/server/auth/context";
 
 import { CampaignLiveRefresh } from "@/features/call/components/campaign-live-refresh";
+import { ScheduleList } from "@/features/call/components/schedule-list";
 import {
   CAMPAIGN_PAUSE_LABELS,
   CAMPAIGN_STATUS_CLASSES,
@@ -20,6 +21,7 @@ import {
   listCampaigns,
   type CampaignSummary,
 } from "@/features/call/server/campaign.service";
+import { listSchedules } from "@/features/call/server/campaign-schedule.service";
 
 export const metadata: Metadata = {
   title: "Campaigns",
@@ -28,7 +30,10 @@ export const metadata: Metadata = {
 export default async function CampaignsPage() {
   const context = await requirePermission("call:bulk_place");
 
-  const campaigns = await listCampaigns(context);
+  const [campaigns, schedules] = await Promise.all([
+    listCampaigns(context),
+    listSchedules(context),
+  ]);
 
   const hasLiveCampaign = campaigns.some(
     (campaign) =>
@@ -51,7 +56,9 @@ export default async function CampaignsPage() {
 
       {hasLiveCampaign && <CampaignLiveRefresh />}
 
-      {campaigns.length === 0 ? (
+      <ScheduleList schedules={schedules} />
+
+      {campaigns.length === 0 && schedules.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center py-16 text-center">
             <div className="bg-muted rounded-full p-3">

@@ -8,9 +8,18 @@ import { withErrorHandling } from "@/server/actions/action-result";
 
 import {
   campaignIdSchema,
+  createScheduleSchema,
   rerunCampaignSchema,
+  scheduleIdSchema,
+  setScheduleActiveSchema,
   startCampaignSchema,
 } from "@/features/call/schemas/campaign.schema";
+import {
+  createSchedule,
+  deleteSchedule,
+  setScheduleActive,
+  type ScheduleSummary,
+} from "@/features/call/server/campaign-schedule.service";
 import {
   cancelCampaign,
   deleteCampaign,
@@ -127,6 +136,54 @@ export async function deleteCampaignAction(
     revalidatePath("/campaigns");
     revalidatePath("/leads");
 
+    return null;
+  });
+}
+
+/**
+ * Creates a recurring campaign. Requires `call:bulk_place`.
+ *
+ * The same permission as running one once: a schedule is that decision, taken
+ * every morning without anyone present to reconsider it.
+ */
+export async function createScheduleAction(
+  input: unknown,
+): Promise<ActionResult<ScheduleSummary>> {
+  return withErrorHandling("campaignSchedule.create", async () => {
+    const context = await requirePermission("call:bulk_place");
+    const data = createScheduleSchema.parse(input);
+
+    const schedule = await createSchedule(context, data);
+
+    revalidatePath("/campaigns");
+    return schedule;
+  });
+}
+
+export async function setScheduleActiveAction(
+  input: unknown,
+): Promise<ActionResult<null>> {
+  return withErrorHandling("campaignSchedule.setActive", async () => {
+    const context = await requirePermission("call:bulk_place");
+    const { scheduleId, active } = setScheduleActiveSchema.parse(input);
+
+    await setScheduleActive(context, scheduleId, active);
+
+    revalidatePath("/campaigns");
+    return null;
+  });
+}
+
+export async function deleteScheduleAction(
+  input: unknown,
+): Promise<ActionResult<null>> {
+  return withErrorHandling("campaignSchedule.delete", async () => {
+    const context = await requirePermission("call:bulk_place");
+    const { scheduleId } = scheduleIdSchema.parse(input);
+
+    await deleteSchedule(context, scheduleId);
+
+    revalidatePath("/campaigns");
     return null;
   });
 }

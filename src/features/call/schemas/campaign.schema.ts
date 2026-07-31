@@ -97,3 +97,43 @@ export const rerunCampaignSchema = z.object({
 });
 
 export type RerunCampaignInput = z.infer<typeof rerunCampaignSchema>;
+
+/**
+ * A recurring campaign.
+ *
+ * Holds filters rather than lead ids for the same reason the one-off campaign
+ * does: the server re-resolves them under the caller's scope at every run, so
+ * a schedule can never reach a lead its author could not open by hand.
+ */
+export const createScheduleSchema = z.object({
+  name: z.string().trim().min(1, "Give it a name.").max(120),
+
+  filters: z.record(z.string(), z.unknown()).default({}),
+
+  concurrency: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_CONCURRENCY)
+    .default(DEFAULT_CONCURRENCY),
+
+  skipCalledWithinHours: z.number().int().min(0).max(24 * 30).default(12),
+
+  hour: z.coerce.number().int().min(0).max(23),
+  minute: z.coerce.number().int().min(0).max(59).default(0),
+
+  /** Sunday is 0. Empty means every day. */
+  daysOfWeek: z
+    .array(z.number().int().min(0).max(6))
+    .max(7)
+    .default([]),
+});
+
+export type CreateScheduleInput = z.infer<typeof createScheduleSchema>;
+
+export const scheduleIdSchema = z.object({ scheduleId: z.string().uuid() });
+
+export const setScheduleActiveSchema = z.object({
+  scheduleId: z.string().uuid(),
+  active: z.boolean(),
+});

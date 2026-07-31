@@ -14,6 +14,7 @@ import type { OrgContext } from "@/server/auth/context";
 import { env } from "@/config/env";
 import { prisma } from "@/server/db/prisma";
 import { canSeeAll, ownerScope } from "@/server/scope";
+import { lastCallMemory } from "@/features/call/server/call-memory.service";
 import { recordAudit } from "@/server/services/audit.service";
 import { getTelephonyProvider } from "@/server/telephony/registry";
 
@@ -389,6 +390,8 @@ export async function placeAiCall(
     throw new NotFoundError("Lead");
   }
 
+  const lastCall = await lastCallMemory(lead.id);
+
   const result = await provider.placeCall({
     toNumber: lead.phone,
     leadId: lead.id,
@@ -405,6 +408,7 @@ export async function placeAiCall(
       preferredLocation: lead.preferredLocation ?? "",
       city: lead.city ?? "",
       configuration: lead.configuration ?? "",
+      lastCall,
     },
   });
 

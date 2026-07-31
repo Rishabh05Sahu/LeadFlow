@@ -147,12 +147,26 @@ export const deleteLeadsSchema = z.object({
 });
 
 /** Filters for the lead list. Every field is optional and safe to omit. */
+/**
+ * Follow-up windows, as "due by" rather than "due on".
+ *
+ * Deliberately cumulative and relative to now rather than to calendar days:
+ * a calling list is answering "who should I ring next", and someone whose
+ * callback was promised two hours ago belongs on today's list, not filed under
+ * yesterday. Relative windows are also the same in every timezone, which a
+ * day boundary is not.
+ */
+export const FOLLOW_UP_WINDOWS = ["overdue", "today", "week"] as const;
+
+export type FollowUpWindow = (typeof FOLLOW_UP_WINDOWS)[number];
+
 export const leadFiltersSchema = z.object({
   search: optionalText(100),
   status: z.nativeEnum(LeadStatus).optional(),
   priority: z.nativeEnum(LeadPriority).optional(),
   source: z.nativeEnum(LeadSource).optional(),
   assignedUserId: z.string().uuid().optional(),
+  followUp: z.enum(FOLLOW_UP_WINDOWS).optional(),
   page: z.coerce.number().int().min(1).default(1),
 });
 

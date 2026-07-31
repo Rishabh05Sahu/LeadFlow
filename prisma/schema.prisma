@@ -118,6 +118,7 @@ model Organization {
   notifications Notification[]
   calls         Call[]
   campaigns     CallCampaign[]
+  campaignSchedules CampaignSchedule[]
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -163,6 +164,7 @@ model User {
   notifications        Notification[] @relation("Notifications")
   calls                Call[]         @relation("AgentCalls")
   startedCampaigns     CallCampaign[] @relation("StartedCampaigns")
+  campaignSchedules    CampaignSchedule[] @relation("CreatedSchedules")
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -1027,4 +1029,57 @@ model CallCampaignEntry {
   /// Lets the sweeper find calls that were dialled and never reported back.
   @@index([status, dialedAt])
   @@map("call_campaign_entries")
+}
+
+/// A standing instruction to build a campaign on a recurring basis.
+///
+/// Stores the *filters* rather than a list of leads, so each run picks up
+/// whoever matches that morning — which is the whole point of a follow-up
+/// routine. A schedule that froze its lead list on the day it was created
+/// would chase the same people forever and miss everyone new.
+model CampaignSchedule {
+  id String @id @default(uuid()) @db.Uuid
+
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  /// Whose scope the schedule runs under. A run resolves leads as this person
+  /// would see them, so a schedule can never reach further than its author.
+  /// Null once they are removed, which pauses the schedule rather than
+  /// silently widening it.
+  createdById String? @db.Uuid
+  createdBy   User?   @relation("CreatedSchedules", fields: [createdById], references: [id], onDelete: SetNull)
+
+  name String
+
+  /// The lead filters, exactly as the leads list sends them.
+  filters Json
+
+  concurrency           Int @default(3)
+  skipCalledWithinHours Int @default(0)
+
+  /// Local time of day to run, in the organization's timezone.
+  hour   Int
+  minute Int @default(0)
+
+  /// Weekdays it may run on, 0 = Sunday. Empty means every day.
+  daysOfWeek Int[]
+
+  active Boolean @default(true)
+
+  /// Why it stopped running itself, when it did.
+  pausedReason String?
+
+  lastRunAt DateTime?
+  /// The next instant it is due. Recomputed after every run.
+  nextRunAt DateTime?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([organizationId, createdAt])
+  /// The sweeper's query: every schedule due to run, across all tenants.
+  @@index([active, nextRunAt])
+  @@map("campaign_schedules")
 }

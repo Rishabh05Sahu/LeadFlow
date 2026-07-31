@@ -1,5 +1,6 @@
 import { createLogger } from "@/lib/logger";
 import { prisma } from "@/server/db/prisma";
+import { lastCallMemory } from "@/features/call/server/call-memory.service";
 import { getTelephonyProvider } from "@/server/telephony/registry";
 
 const log = createLogger("auto-call");
@@ -130,6 +131,7 @@ export async function autoCallNewLead(
         preferredLocation: lead.preferredLocation ?? "",
         city: lead.city ?? "",
         configuration: lead.configuration ?? "",
+        lastCall: await lastCallMemory(lead.id),
       },
     });
 

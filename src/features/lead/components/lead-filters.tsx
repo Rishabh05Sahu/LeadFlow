@@ -22,6 +22,13 @@ import {
 
 const ALL = "__all__";
 
+/** Follow-up windows, labelled the way someone picking a calling list reads them. */
+const FOLLOW_UP_OPTIONS = [
+  { value: "overdue", label: "Follow-up overdue" },
+  { value: "today", label: "Follow-up due in 24h" },
+  { value: "week", label: "Follow-up due this week" },
+] as const;
+
 /**
  * Search and filter controls.
  *
@@ -73,6 +80,7 @@ export function LeadFilters({
 
   const status = searchParams.get("status") ?? ALL;
   const priority = searchParams.get("priority") ?? ALL;
+  const followUp = searchParams.get("followUp") ?? ALL;
   const hasFilters =
     search !== "" || status !== ALL || priority !== ALL || canFilterByAgent
       ? searchParams.toString() !== ""
@@ -103,6 +111,20 @@ export function LeadFilters({
           {LEAD_STATUS_ORDER.map((value) => (
             <SelectItem key={value} value={value}>
               {LEAD_STATUS_LABELS[value]}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+
+      <Select value={followUp} onValueChange={(value) => apply("followUp", value)}>
+        <SelectTrigger className="sm:w-52" aria-label="Filter by follow-up">
+          <SelectValue placeholder="Any follow-up" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL}>Any follow-up</SelectItem>
+          {FOLLOW_UP_OPTIONS.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
             </SelectItem>
           ))}
         </SelectContent>

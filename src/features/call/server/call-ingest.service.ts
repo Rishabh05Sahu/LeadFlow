@@ -18,6 +18,12 @@ import {
   followUpPolicyFor,
 } from "@/features/call/follow-up-policy";
 import {
+  mayFillFromExtraction,
+  parseTimeline,
+  readBudget,
+  readText,
+} from "@/features/call/lead-capture-policy";
+import {
   NON_TERMINAL_STATUSES,
   failureNote,
   hasEnded,
@@ -144,6 +150,14 @@ export async function ingestCallReport(
   // raise a second follow-up task for the same call.
   if (created && lead !== null && report.outcome !== null) {
     await applyOutcome(context.organizationId, lead.id, call.id, report);
+  }
+
+  if (created && lead !== null && report.extractedData !== null) {
+    await applyExtractedDetails(
+      context.organizationId,
+      lead.id,
+      report.extractedData,
+    );
   }
 
   log.info(
@@ -315,5 +329,110 @@ export async function reconcileCallStatus(
       "failed to reconcile a call status update",
     );
     return { failed: false };
+  }
+}
+
+/**
+ * Writes what the assistant worked out after the call onto the lead.
+ *
+ * The provider runs its own extraction over the finished transcript, and until
+ * now that result was stored against the call and never looked at again. It is
+ * the safety net for the ordinary case where the assistant held a good
+ * conversation but never got round to calling `save_lead_details`.
+ *
+ * Fills gaps only. A value a person typed in, or one the buyer stated during
+ * the call, is never replaced by an inference drawn from the recording
+ * afterwards — the mid-call tool quotes the buyer, this one summarises them,
+ * and only one of those deserves to overwrite.
+ *
+ * Never throws: a call that is correctly recorded must not be lost because an
+ * extracted field was malformed.
+ */
+async function applyExtractedDetails(
+  organizationId: string,
+  leadId: string,
+  extracted: Record<string, unknown>,
+): Promise<void> {
+  try {
+    const lead = await prisma.lead.findFirst({
+      where: { id: leadId, organizationId, deletedAt: null },
+      select: {
+        budgetMin: true,
+        budgetMax: true,
+        preferredLocation: true,
+        city: true,
+        configuration: true,
+        timeline: true,
+        loanRequired: true,
+      },
+    });
+
+    if (lead === null) {
+      return;
+    }
+
+    const data: Prisma.LeadUpdateInput = {};
+
+    const budgetMin = readBudget(extracted.budgetMin);
+    if (budgetMin !== null && mayFillFromExtraction(lead.budgetMin)) {
+      data.budgetMin = budgetMin;
+    }
+
+    const budgetMax = readBudget(extracted.budgetMax);
+    if (budgetMax !== null && mayFillFromExtraction(lead.budgetMax)) {
+      data.budgetMax = budgetMax;
+    }
+
+    const location = readText(extracted.preferredLocation, 200);
+    if (location !== null && mayFillFromExtraction(lead.preferredLocation)) {
+      data.preferredLocation = location;
+    }
+
+    const city = readText(extracted.city, 100);
+    if (city !== null && mayFillFromExtraction(lead.city)) {
+      data.city = city;
+    }
+
+    const configuration = readText(extracted.configuration, 50);
+    if (configuration !== null && mayFillFromExtraction(lead.configuration)) {
+      data.configuration = configuration;
+    }
+
+    const timeline = parseTimeline(
+      typeof extracted.timeline === "string" ? extracted.timeline : undefined,
+    );
+    if (timeline !== null && mayFillFromExtraction(lead.timeline)) {
+      data.timeline = timeline;
+    }
+
+    if (
+      typeof extracted.loanRequired === "boolean" &&
+      mayFillFromExtraction(lead.loanRequired)
+    ) {
+      data.loanRequired = extracted.loanRequired;
+    }
+
+    if (Object.keys(data).length === 0) {
+      return;
+    }
+
+    await prisma.lead.update({ where: { id: leadId }, data });
+
+    await prisma.leadActivity.create({
+      data: {
+        organizationId,
+        leadId,
+        type: LeadActivityType.UPDATED,
+        summary: "Details picked up from the call",
+        metadata: { automated: true, source: "call-analysis", ...data } as Prisma.InputJsonValue,
+      },
+    });
+
+    log.info(
+      { leadId, fields: Object.keys(data) },
+      "lead details filled from call analysis",
+    );
+  } catch (error) {
+    log.error({ err: error, leadId }, "could not apply extracted lead details");
   }
 }

@@ -3,11 +3,16 @@ import {
   AppointmentType,
   LeadActivityType,
   LeadStatus,
-  PropertyStatus,
-  type Prisma,
+  Prisma,
 } from "@prisma/client";
 
 import { createLogger } from "@/lib/logger";
+import {
+  parseTimeline,
+  readBudget,
+  readText,
+} from "@/features/call/lead-capture-policy";
+import { localityVariants } from "@/features/call/locality-policy";
 import { formatBudgetRange, formatRupees } from "@/lib/format";
 import { prisma } from "@/server/db/prisma";
 
@@ -31,6 +36,20 @@ export interface ToolContext {
   leadId: string | null;
 }
 
+/**
+ * A place name reduced to letters and digits, inside the database.
+ *
+ * Mirrors `normalizeLocality` exactly — the two must agree, or a term
+ * normalised in JavaScript will not match a column normalised in SQL.
+ */
+/** Said aloud when there is nothing to offer, so it has to be actionable. */
+const NOTHING_AVAILABLE =
+  "No matching properties are available right now. Offer to have a colleague send options by message instead.";
+
+const NORMALIZED_LOCATION = Prisma.sql`regexp_replace(lower(coalesce(p."location", '')), '[^a-z0-9]', '', 'g')`;
+
+const NORMALIZED_CITY = Prisma.sql`regexp_replace(lower(coalesce(p."city", '')), '[^a-z0-9]', '', 'g')`;
+
 /** How far out a caller may book. Beyond this is almost always a mis-heard date. */
 const MAX_BOOKING_DAYS = 60;
 
@@ -51,50 +70,72 @@ export async function searchProperties(
     configuration?: string;
   },
 ): Promise<string> {
-  const where: Prisma.PropertyWhereInput = {
-    organizationId: context.organizationId,
-    deletedAt: null,
-    status: PropertyStatus.AVAILABLE,
-  };
+  const conditions: Prisma.Sql[] = [
+    Prisma.sql`p."organizationId" = ${context.organizationId}::uuid`,
+    Prisma.sql`p."deletedAt" IS NULL`,
+    Prisma.sql`p."status" = 'AVAILABLE'::"PropertyStatus"`,
+  ];
 
   if (typeof args.budgetMax === "number" && args.budgetMax > 0) {
-    where.price = { lte: BigInt(Math.round(args.budgetMax)) };
-  }
-
-  if (typeof args.location === "string" && args.location.trim() !== "") {
-    const term = args.location.trim();
-    where.OR = [
-      { location: { contains: term, mode: "insensitive" } },
-      { city: { contains: term, mode: "insensitive" } },
-    ];
+    conditions.push(
+      Prisma.sql`p."price" <= ${BigInt(Math.round(args.budgetMax))}`,
+    );
   }
 
   if (
     typeof args.configuration === "string" &&
     args.configuration.trim() !== ""
   ) {
-    where.configuration = {
-      contains: args.configuration.trim(),
-      mode: "insensitive",
-    };
+    conditions.push(
+      Prisma.sql`p."configuration" ILIKE ${`%${args.configuration.trim()}%`}`,
+    );
   }
 
-  const properties = await prisma.property.findMany({
-    where,
-    select: {
-      title: true,
-      price: true,
-      location: true,
-      configuration: true,
-      areaSqft: true,
-    },
-    orderBy: { price: "asc" },
-    // Three is as many as anyone can hold in their head on a phone call.
-    take: 3,
-  });
+  if (typeof args.location === "string" && args.location.trim() !== "") {
+    const variants = localityVariants(args.location);
+
+    // A place name too short to be one — a mis-hearing, usually — must find
+    // nothing. Dropping the filter instead would answer a buyer asking about
+    // one locality with flats from every other, which is worse than silence.
+    if (variants.length === 0) {
+      return NOTHING_AVAILABLE;
+    }
+
+    {
+      // Normalised on both sides, in the database. Comparing the raw columns
+      // would fail on nothing more than a space — "Vijaynagar" against a
+      // listing filed as "Vijay Nagar" — and answer that there is no stock in
+      // the very area the buyer asked for.
+      const matches = variants.map(
+        (variant) => Prisma.sql`(
+          ${NORMALIZED_LOCATION} LIKE ${`%${variant}%`}
+          OR ${NORMALIZED_CITY} LIKE ${`%${variant}%`}
+        )`,
+      );
+
+      conditions.push(Prisma.sql`(${Prisma.join(matches, " OR ")})`);
+    }
+  }
+
+  const properties = await prisma.$queryRaw<
+    {
+      title: string;
+      price: bigint | null;
+      location: string | null;
+      configuration: string | null;
+      areaSqft: number | null;
+    }[]
+  >(Prisma.sql`
+    SELECT p."title", p."price", p."location", p."configuration", p."areaSqft"
+    FROM "properties" p
+    WHERE ${Prisma.join(conditions, " AND ")}
+    ORDER BY p."price" ASC NULLS LAST
+    -- Three is as many as anyone can hold in their head on a phone call.
+    LIMIT 3
+  `);
 
   if (properties.length === 0) {
-    return "No matching properties are available right now. Offer to have a colleague send options by message instead.";
+    return NOTHING_AVAILABLE;
   }
 
   return properties
@@ -127,6 +168,7 @@ export async function saveLeadDetails(
     budgetMin?: number;
     budgetMax?: number;
     preferredLocation?: string;
+    city?: string;
     configuration?: string;
     timeline?: string;
     loanRequired?: boolean;
@@ -138,24 +180,40 @@ export async function saveLeadDetails(
 
   const data: Prisma.LeadUpdateInput = {};
 
-  if (typeof args.budgetMin === "number" && args.budgetMin > 0) {
-    data.budgetMin = BigInt(Math.round(args.budgetMin));
+  const budgetMin = readBudget(args.budgetMin);
+  if (budgetMin !== null) {
+    data.budgetMin = budgetMin;
   }
-  if (typeof args.budgetMax === "number" && args.budgetMax > 0) {
-    data.budgetMax = BigInt(Math.round(args.budgetMax));
+
+  const budgetMax = readBudget(args.budgetMax);
+  if (budgetMax !== null) {
+    data.budgetMax = budgetMax;
   }
-  if (
-    typeof args.preferredLocation === "string" &&
-    args.preferredLocation.trim() !== ""
-  ) {
-    data.preferredLocation = args.preferredLocation.trim();
+
+  const location = readText(args.preferredLocation, 200);
+  if (location !== null) {
+    data.preferredLocation = location;
   }
-  if (
-    typeof args.configuration === "string" &&
-    args.configuration.trim() !== ""
-  ) {
-    data.configuration = args.configuration.trim();
+
+  // "Jayanagar, Bangalore" is two facts, and the city is the one that decides
+  // which inventory is even relevant.
+  const city = readText(args.city, 100);
+  if (city !== null) {
+    data.city = city;
   }
+
+  const configuration = readText(args.configuration, 50);
+  if (configuration !== null) {
+    data.configuration = configuration;
+  }
+
+  // Was accepted and silently dropped before, so "wants to buy in two months"
+  // never reached the lead — and timeline is what orders the pipeline.
+  const timeline = parseTimeline(args.timeline);
+  if (timeline !== null) {
+    data.timeline = timeline;
+  }
+
   if (typeof args.loanRequired === "boolean") {
     data.loanRequired = args.loanRequired;
   }
