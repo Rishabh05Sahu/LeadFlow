@@ -19,9 +19,25 @@ jobs:
             echo "APP_URL and CRON_SECRET repository secrets must be set" >&2
             exit 1
           fi
-          curl --fail-with-body --silent --show-error --max-time 60 \
+          # Checked by status code rather than curl --fail, which exits 0 on a
+          # 3xx. Vercel's deployment protection answers with a 302 to its SSO
+          # login, so --fail alone reports a green run for a sweep that never ran.
+          body=$(mktemp)
+          code=$(curl --silent --show-error --max-time 60 --output "${body}" \
+            --write-out '%{http_code}' \
             -H "Authorization: Bearer ${CRON_SECRET}" \
-            "${APP_URL%/}/api/cron/campaigns"
+            "${APP_URL%/}/api/cron/campaigns")
+
+          echo "HTTP ${code}"
+          cat "${body}"
+
+          case "${code}" in
+            2??) ;;
+            3??) echo "::error::Redirected — APP_URL is behind Vercel deployment protection." >&2; exit 1 ;;
+            401) echo "::error::401 — CRON_SECRET here does not match the one in Vercel." >&2; exit 1 ;;
+            404) echo "::error::404 — CRON_SECRET is unset in Vercel, or APP_URL is wrong." >&2; exit 1 ;;
+            *)   echo "::error::Sweep failed with HTTP ${code}." >&2; exit 1 ;;
+          esac
         env:
           APP_URL: ${{ secrets.APP_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}

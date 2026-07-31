@@ -22,7 +22,8 @@
     "db:studio": "prisma studio",
     "db:seed": "tsx prisma/seed.ts",
     "verify": "pnpm typecheck && pnpm lint && pnpm test",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "backfill": "tsx scripts/backfill-vapi.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
