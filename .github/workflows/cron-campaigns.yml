@@ -1,0 +1,27 @@
+# Vercel's Hobby plan only allows daily crons, so the every-5-minutes campaign
+# sweep is triggered from here instead. vercel.json keeps a once-daily run as a
+# fallback in case this workflow is ever disabled.
+name: Campaign sweep
+
+on:
+  schedule:
+    # GitHub's minimum interval; actual firing can lag by a few minutes under load.
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the sweep endpoint
+        run: |
+          if [ -z "${APP_URL}" ] || [ -z "${CRON_SECRET}" ]; then
+            echo "APP_URL and CRON_SECRET repository secrets must be set" >&2
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error --max-time 60 \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${APP_URL%/}/api/cron/campaigns"
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
