@@ -91,3 +91,94 @@ export const updateCallingSettingsSchema = z
 export type UpdateCallingSettingsInput = z.infer<
   typeof updateCallingSettingsSchema
 >;
+
+/** Voice vendors the provider can be pointed at. */
+export const VOICE_PROVIDERS = ["azure", "11labs", "cartesia"] as const;
+
+/**
+ * How this consultancy sounds on the phone.
+ *
+ * Separate from the calling *hours* because it is a different kind of setting:
+ * hours decide whether a buyer is rung at all, this decides who they think is
+ * ringing. Getting it wrong means introducing yourself as somebody else.
+ *
+ * Every field is optional — an organization that sets none simply uses the
+ * shared defaults, which is the right behaviour for the first customer and
+ * every trial account after.
+ */
+export const updateVoiceIdentitySchema = z
+  .object({
+    /** What the assistant calls itself, e.g. "Aarti". */
+    voiceAgentName: z
+      .string()
+      .trim()
+      .max(40, "Keep the name short enough to say.")
+      .optional(),
+
+    voiceProvider: z.union([z.literal(""), z.enum(VOICE_PROVIDERS)]).optional(),
+
+    voiceId: z
+      .string()
+      .trim()
+      .max(120, "That does not look like a voice id.")
+      .optional(),
+
+    /** Comma-separated language codes as typed, e.g. "hi, en". */
+    voiceLanguages: z
+      .string()
+      .trim()
+      .max(120)
+      .optional(),
+
+    /** The provider's id for this consultancy's own number. */
+    voicePhoneNumberId: z
+      .string()
+      .trim()
+      .max(120)
+      .optional(),
+
+    /** A dedicated assistant, for a script that genuinely differs. */
+    voiceAssistantId: z
+      .string()
+      .trim()
+      .max(120)
+      .optional(),
+  })
+  .refine(
+    (value) =>
+      // A voice id without its vendor cannot be sent anywhere, and a call that
+      // fails for that reason gives no clue why.
+      value.voiceId === undefined ||
+      value.voiceId === "" ||
+      (value.voiceProvider !== undefined && value.voiceProvider !== ""),
+    {
+      message: "Choose the vendor this voice belongs to.",
+      path: ["voiceProvider"],
+    },
+  );
+
+export type UpdateVoiceIdentityInput = z.infer<
+  typeof updateVoiceIdentitySchema
+>;
+
+/**
+ * Splits a typed language list into codes.
+ *
+ * Accepts the ways people actually type one — "hi, en", "hi en", "hi,en" —
+ * because rejecting a stray space would be a pointless argument to have with
+ * somebody configuring their own account.
+ */
+export function parseLanguageList(value: string | undefined): string[] {
+  if (value === undefined) {
+    return [];
+  }
+
+  return [
+    ...new Set(
+      value
+        .split(/[,\s]+/)
+        .map((code) => code.trim().toLowerCase())
+        .filter((code) => /^[a-z]{2,3}$/.test(code)),
+    ),
+  ];
+}

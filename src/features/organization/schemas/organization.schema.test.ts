@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { updateCallingSettingsSchema, updateOrganizationSchema } from "@/features/organization/schemas/organization.schema";
+import {
+  parseLanguageList,
+  updateCallingSettingsSchema,
+  updateOrganizationSchema,
+  updateVoiceIdentitySchema,
+} from "@/features/organization/schemas/organization.schema";
 
 /** A payload that passes, so each test can vary one field at a time. */
 const VALID = {
@@ -157,5 +162,79 @@ describe("calling settings", () => {
 
     expect(result.success).toBe(true);
     expect(result.data?.callingHoursStart).toBe(9);
+  });
+});
+
+describe("voice identity", () => {
+  it("accepts an organization with no overrides at all", () => {
+    // The normal case for a first customer and every trial account.
+    expect(updateVoiceIdentitySchema.safeParse({}).success).toBe(true);
+  });
+
+  it("accepts a full identity", () => {
+    const result = updateVoiceIdentitySchema.safeParse({
+      voiceAgentName: "Aarti",
+      voiceProvider: "azure",
+      voiceId: "hi-IN-AartiNeural",
+      voiceLanguages: "hi, en",
+      voicePhoneNumberId: "num-1",
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it("refuses a voice with no vendor", () => {
+    // A voice id sent to the wrong vendor fails the call outright rather than
+    // falling back, and the error gives no clue why.
+    const result = updateVoiceIdentitySchema.safeParse({
+      voiceId: "hi-IN-AartiNeural",
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it("allows clearing the voice back to the default", () => {
+    expect(
+      updateVoiceIdentitySchema.safeParse({ voiceId: "", voiceProvider: "" })
+        .success,
+    ).toBe(true);
+  });
+
+  it("rejects a vendor it cannot call", () => {
+    expect(
+      updateVoiceIdentitySchema.safeParse({
+        voiceProvider: "some-vendor",
+        voiceId: "x",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("keeps the agent name short enough to say", () => {
+    expect(
+      updateVoiceIdentitySchema.safeParse({ voiceAgentName: "a".repeat(60) })
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe("parseLanguageList", () => {
+  it("reads the ways people actually type a list", () => {
+    for (const input of ["hi, en", "hi,en", "hi en", " hi , en "]) {
+      expect(parseLanguageList(input)).toEqual(["hi", "en"]);
+    }
+  });
+
+  it("lowercases and de-duplicates", () => {
+    expect(parseLanguageList("HI, hi, En")).toEqual(["hi", "en"]);
+  });
+
+  it("drops anything that is not a language code", () => {
+    // A stray word must not reach the transcriber as a language.
+    expect(parseLanguageList("hi, english!, 12, en")).toEqual(["hi", "en"]);
+  });
+
+  it("returns nothing for nothing", () => {
+    expect(parseLanguageList(undefined)).toEqual([]);
+    expect(parseLanguageList("")).toEqual([]);
   });
 });

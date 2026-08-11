@@ -1,6 +1,6 @@
 import { UserStatus } from "@prisma/client";
 
-import { NotFoundError } from "@/lib/errors";
+import { ConflictError, NotFoundError } from "@/lib/errors";
 import { prisma } from "@/server/db/prisma";
 import type { OrgContext } from "@/server/auth/context";
 import { recordAudit } from "@/server/services/audit.service";
@@ -8,7 +8,9 @@ import { recordAudit } from "@/server/services/audit.service";
 import type {
   UpdateCallingSettingsInput,
   UpdateOrganizationInput,
+  UpdateVoiceIdentityInput,
 } from "@/features/organization/schemas/organization.schema";
+import { parseLanguageList } from "@/features/organization/schemas/organization.schema";
 
 export interface OrganizationSummary {
   id: string;
@@ -24,6 +26,13 @@ export interface OrganizationSummary {
   /** End of that window, exclusive. */
   callingHoursEnd: number;
   autoCallNewLeads: boolean;
+  /** How this consultancy sounds and which number it calls from. */
+  voiceAgentName: string | null;
+  voiceProvider: string | null;
+  voiceId: string | null;
+  voiceLanguages: string[];
+  voicePhoneNumberId: string | null;
+  voiceAssistantId: string | null;
   subscriptionPlan: string;
   subscriptionStatus: string;
   memberCount: number;
@@ -55,6 +64,12 @@ export async function getOrganization(
       callingHoursStart: true,
       callingHoursEnd: true,
       autoCallNewLeads: true,
+      voiceAgentName: true,
+      voiceProvider: true,
+      voiceId: true,
+      voiceLanguages: true,
+      voicePhoneNumberId: true,
+      voiceAssistantId: true,
       subscriptionPlan: true,
       subscriptionStatus: true,
       createdAt: true,
@@ -189,6 +204,71 @@ export async function updateCallingSettings(
         callingHoursEnd: input.callingHoursEnd,
         autoCallNewLeads: input.autoCallNewLeads,
       },
+    },
+  });
+}
+
+/**
+ * Updates how this consultancy introduces itself on a call.
+ *
+ * Blank clears rather than keeps: an admin removing a voice id means "go back
+ * to the shared default", and silently retaining the old one would leave them
+ * unable to undo a choice.
+ *
+ * @throws {ConflictError} when the phone number belongs to another tenant.
+ */
+export async function updateVoiceIdentity(
+  context: OrgContext,
+  input: UpdateVoiceIdentityInput,
+): Promise<void> {
+  const phoneNumberId = blankToNull(input.voicePhoneNumberId);
+
+  if (phoneNumberId !== null) {
+    // The column is unique, so a clash would surface as an opaque database
+    // error. It is also the one field where a mistake routes another
+    // consultancy's inbound calls to this one.
+    const taken = await prisma.organization.findFirst({
+      where: {
+        voicePhoneNumberId: phoneNumberId,
+        id: { not: context.organizationId },
+      },
+      select: { id: true },
+    });
+
+    if (taken !== null) {
+      throw new ConflictError(
+        "That phone number is already assigned to another organization.",
+      );
+    }
+  }
+
+  const languages = parseLanguageList(input.voiceLanguages);
+
+  await prisma.organization.update({
+    where: { id: context.organizationId },
+    data: {
+      voiceAgentName: blankToNull(input.voiceAgentName),
+      voiceProvider: blankToNull(input.voiceProvider),
+      voiceId: blankToNull(input.voiceId),
+      voiceLanguages: languages,
+      voicePhoneNumberId: phoneNumberId,
+      voiceAssistantId: blankToNull(input.voiceAssistantId),
+    },
+  });
+
+  await recordAudit({
+    organizationId: context.organizationId,
+    actorId: context.userId,
+    action: "organization.voice_identity_updated",
+    entityType: "Organization",
+    entityId: context.organizationId,
+    metadata: {
+      voiceAgentName: blankToNull(input.voiceAgentName),
+      voiceProvider: blankToNull(input.voiceProvider),
+      voiceId: blankToNull(input.voiceId),
+      voiceLanguages: languages,
+      hasOwnNumber: phoneNumberId !== null,
+      hasOwnAssistant: blankToNull(input.voiceAssistantId) !== null,
     },
   });
 }

@@ -57,6 +57,7 @@ export default async function LeadsPage({
   const canCreate = hasPermission(context.role, "lead:create");
   const canAssign = hasPermission(context.role, "lead:assign");
   const canDelete = hasPermission(context.role, "lead:delete");
+  const canPurge = hasPermission(context.role, "lead:purge");
   const seesAll = canSeeAllLeads(context);
 
   // Both must hold: the permission, and a provider that can actually dial.
@@ -141,6 +142,7 @@ export default async function LeadsPage({
             leads={result.leads}
             seesAll={seesAll}
             canDelete={canDelete}
+            canPurge={canPurge}
           />
 
           <Pagination

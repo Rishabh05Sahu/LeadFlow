@@ -26,6 +26,49 @@ export function formatRupees(amount: number): string {
 }
 
 /**
+ * The currency a consultancy prices in, when one is known.
+ *
+ * India is the default because the lakh/crore phrasing below is not a locale
+ * setting — it is how the market speaks, and no `Intl` option produces it.
+ */
+export const DEFAULT_CURRENCY = "INR";
+
+/**
+ * Formats an amount in the organization's own currency.
+ *
+ * Indian rupees keep the lakh/crore shorthand, because that is what a buyer,
+ * a broker and a listing all use, and what the assistant must say out loud.
+ * Every other currency is rendered the way its own locale renders money —
+ * reading "₹65 L" to a buyer in Tokyo is not a rounding error, it is nonsense.
+ */
+export function formatMoney(
+  amount: number,
+  currency: string = DEFAULT_CURRENCY,
+): string {
+  if (!Number.isFinite(amount)) {
+    return "—";
+  }
+
+  const code = currency.trim().toUpperCase();
+
+  if (code === "INR" || code === "") {
+    return formatRupees(amount);
+  }
+
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: code,
+      maximumFractionDigits: 0,
+    }).format(Math.round(amount));
+  } catch {
+    // An unrecognised code must not take a price off the screen, or stop the
+    // assistant naming one on a call.
+    return `${code} ${new Intl.NumberFormat("en-US").format(Math.round(amount))}`;
+  }
+}
+
+/**
  * Formats a budget range.
  *
  * A lead may have only one bound — "up to 80 lakh" and "1 crore and above" are
@@ -35,20 +78,19 @@ export function formatRupees(amount: number): string {
 export function formatBudgetRange(
   min: number | null,
   max: number | null,
+  currency: string = DEFAULT_CURRENCY,
 ): string {
   if (min === null && max === null) {
     return "—";
   }
 
+  const money = (amount: number): string => formatMoney(amount, currency);
+
   if (min !== null && max !== null) {
-    return min === max
-      ? formatRupees(min)
-      : `${formatRupees(min)} – ${formatRupees(max)}`;
+    return min === max ? money(min) : `${money(min)} – ${money(max)}`;
   }
 
-  return min !== null
-    ? `${formatRupees(min)}+`
-    : `Up to ${formatRupees(max ?? 0)}`;
+  return min !== null ? `${money(min)}+` : `Up to ${money(max ?? 0)}`;
 }
 
 /** Converts an UPPER_SNAKE enum member into readable text. */

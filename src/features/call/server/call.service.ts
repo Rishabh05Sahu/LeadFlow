@@ -15,6 +15,7 @@ import { env } from "@/config/env";
 import { prisma } from "@/server/db/prisma";
 import { canSeeAll, ownerScope } from "@/server/scope";
 import { lastCallMemory } from "@/features/call/server/call-memory.service";
+import { tenantVoice } from "@/features/call/server/tenant-voice.service";
 import { recordAudit } from "@/server/services/audit.service";
 import { getTelephonyProvider } from "@/server/telephony/registry";
 
@@ -390,18 +391,24 @@ export async function placeAiCall(
     throw new NotFoundError("Lead");
   }
 
-  const lastCall = await lastCallMemory(lead.id);
+  const [lastCall, voice] = await Promise.all([
+    lastCallMemory(lead.id),
+    tenantVoice(context.organizationId),
+  ]);
 
   const result = await provider.placeCall({
     toNumber: lead.phone,
     leadId: lead.id,
     agentId: context.userId,
+    tenant: voice.tenant,
     // Handed to the assistant's prompt, so it can greet the buyer by name and
     // talk about what they actually asked for rather than starting cold.
     context: {
       organizationId: context.organizationId,
       leadId: lead.id,
       agentId: context.userId,
+      companyName: voice.companyName,
+      agentName: voice.agentName,
       leadName: lead.name,
       budgetMin: lead.budgetMin === null ? "" : String(lead.budgetMin),
       budgetMax: lead.budgetMax === null ? "" : String(lead.budgetMax),

@@ -26,6 +26,14 @@ export const PERMISSIONS = [
   "lead:delete",
   "lead:assign",
   "lead:export",
+  /**
+   * Erasing a lead outright — the record, its calls, its transcripts and the
+   * recordings of the buyer's voice. Separate from `lead:delete` because that
+   * one hides a row and this one destroys evidence: it is the only action in
+   * the product with no undo, and the one a person asking to be forgotten is
+   * entitled to.
+   */
+  "lead:purge",
 
   "property:read",
   "property:create",
@@ -86,6 +94,7 @@ const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     "lead:create",
     "lead:update",
     "lead:delete",
+    "lead:purge",
     "lead:assign",
     "lead:export",
     "property:read",

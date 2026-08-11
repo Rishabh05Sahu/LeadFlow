@@ -1,0 +1,101 @@
+import { createLogger } from "@/lib/logger";
+import { DEFAULT_CURRENCY } from "@/lib/format";
+import { prisma } from "@/server/db/prisma";
+
+const log = createLogger("tenant-voice");
+
+/**
+ * Who a consultancy is when the assistant speaks for it.
+ *
+ * The shared assistant deliberately names no company — it says
+ * "{{companyName}}" and "{{agentName}}" and is handed these at call time. That
+ * is what lets one maintained script serve every tenant: the alternative,
+ * an assistant per organization, means every prompt improvement becomes N
+ * updates and the tenants drift apart until one is running last month's words.
+ */
+export interface TenantVoice {
+  /** Spoken in the greeting: "मैं आरती — <companyName> से". */
+  companyName: string;
+  /** What the assistant calls itself for this tenant. */
+  agentName: string;
+  /** The organization's currency, so prices are said in the right money. */
+  currency: string;
+  /** Routing and voice overrides for the provider. */
+  tenant: {
+    assistantId?: string | undefined;
+    phoneNumberId?: string | undefined;
+    voiceId?: string | undefined;
+    voiceProvider?: string | undefined;
+    languages?: readonly string[] | undefined;
+  };
+}
+
+/** Used when an organization has set no identity of its own. */
+const DEFAULT_AGENT_NAME = "Aarti";
+
+/**
+ * Loads the voice identity a call should be placed with.
+ *
+ * Falls back to a neutral default rather than failing: a missing agent name is
+ * a cosmetic gap, and refusing to ring a buyer over it would be worse. The one
+ * thing that must never fall back to another tenant's value is the company
+ * name, which is why it comes from the organization row itself.
+ */
+export async function tenantVoice(
+  organizationId: string,
+): Promise<TenantVoice> {
+  try {
+    const organization = await prisma.organization.findFirst({
+      where: { id: organizationId, deletedAt: null },
+      select: {
+        name: true,
+        currency: true,
+        voiceAgentName: true,
+        voiceId: true,
+        voiceProvider: true,
+        voiceLanguages: true,
+        voiceAssistantId: true,
+        voicePhoneNumberId: true,
+      },
+    });
+
+    if (organization === null) {
+      log.error({ organizationId }, "no organization for a call being placed");
+      return fallback();
+    }
+
+    return {
+      companyName: organization.name,
+      agentName: organization.voiceAgentName ?? DEFAULT_AGENT_NAME,
+      currency: organization.currency || DEFAULT_CURRENCY,
+      tenant: {
+        assistantId: organization.voiceAssistantId ?? undefined,
+        phoneNumberId: organization.voicePhoneNumberId ?? undefined,
+        voiceId: organization.voiceId ?? undefined,
+        voiceProvider: organization.voiceProvider ?? undefined,
+        languages:
+          organization.voiceLanguages.length === 0
+            ? undefined
+            : organization.voiceLanguages,
+      },
+    };
+  } catch (error) {
+    log.error({ err: error, organizationId }, "could not load tenant voice");
+    return fallback();
+  }
+}
+
+/**
+ * The identity used when the organization cannot be read.
+ *
+ * Names no company on purpose. "our office" is vague; naming the wrong
+ * consultancy to somebody's buyer is a breach.
+ */
+function fallback(): TenantVoice {
+  return {
+    companyName: "our office",
+    agentName: DEFAULT_AGENT_NAME,
+    currency: DEFAULT_CURRENCY,
+    tenant: {},
+  };
+}

@@ -37,6 +37,11 @@ interface LeadsTableProps {
   seesAll: boolean;
   /** Whether the caller may remove leads, which is what selection is for. */
   canDelete: boolean;
+  /**
+   * Whether the caller may erase a buyer outright. Admins only — it destroys
+   * call recordings and cannot be undone.
+   */
+  canPurge: boolean;
 }
 
 /**
@@ -46,11 +51,17 @@ interface LeadsTableProps {
  * these filters" would mean a button that deletes rows the person never saw,
  * and the count beside it could not be trusted.
  */
-export function LeadsTable({ leads, seesAll, canDelete }: LeadsTableProps) {
+export function LeadsTable({
+  leads,
+  seesAll,
+  canDelete,
+  canPurge,
+}: LeadsTableProps) {
   const router = useRouter();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [mode, setMode] = useState<"soft" | "permanent">("soft");
 
   const allSelected = leads.length > 0 && selected.size === leads.length;
   const someSelected = selected.size > 0 && !allSelected;
@@ -78,29 +89,38 @@ export function LeadsTable({ leads, seesAll, canDelete }: LeadsTableProps) {
 
     void (async () => {
       try {
-        const result = await deleteLeadsAction({ ids: [...selected] });
+        const result = await deleteLeadsAction({ ids: [...selected], mode });
 
         if (!result.success) {
           toast.error(result.error);
           return;
         }
 
-        const { deleted, missed, callsCancelled } = result.data;
+        const { deleted, missed, callsCancelled, permanent, callsDestroyed } =
+          result.data;
+        const word = deleted === 1 ? "lead" : "leads";
 
-        toast.success(
-          `Deleted ${String(deleted)} ${deleted === 1 ? "lead" : "leads"}.`,
-          {
+        if (permanent) {
+          toast.success(`Erased ${String(deleted)} ${word} permanently.`, {
+            description:
+              callsDestroyed > 0
+                ? `${String(callsDestroyed)} ${callsDestroyed === 1 ? "call and its recording" : "calls and their recordings"} destroyed.`
+                : "Nothing about them remains.",
+          });
+        } else {
+          toast.success(`Deleted ${String(deleted)} ${word}.`, {
             description:
               callsCancelled > 0
                 ? `${String(callsCancelled)} queued campaign ${callsCancelled === 1 ? "call was" : "calls were"} cancelled.`
                 : missed > 0
                   ? `${String(missed)} were already gone.`
                   : undefined,
-          },
-        );
+          });
+        }
 
         setSelected(new Set());
         setConfirming(false);
+        setMode("soft");
         router.refresh();
       } finally {
         setIsDeleting(false);
@@ -273,25 +293,88 @@ export function LeadsTable({ leads, seesAll, canDelete }: LeadsTableProps) {
         </CardContent>
       </Card>
 
-      <Dialog open={confirming} onOpenChange={setConfirming}>
+      <Dialog
+        open={confirming}
+        onOpenChange={(open) => {
+          setConfirming(open);
+          if (!open) {
+            setMode("soft");
+          }
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              Delete {selected.size}{" "}
-              {selected.size === 1 ? "lead" : "leads"}?
+              Delete {selected.size} {selected.size === 1 ? "lead" : "leads"}?
             </DialogTitle>
             <DialogDescription>
-              They come off your pipeline and out of the lists. Their call
-              history and activity are kept, so reporting still adds up — but
-              this is not something the app can undo for you.
+              {canPurge
+                ? "Choose how far this goes. One is reversible by us; the other is not reversible by anyone."
+                : "They come off your pipeline and out of the lists. Their call history is kept, so reporting still adds up."}
             </DialogDescription>
           </DialogHeader>
+
+          {/* Only admins are offered erasure — it destroys recordings of a
+              buyer's voice and no part of it can be undone. */}
+          {canPurge && (
+            <div className="grid gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("soft");
+                }}
+                className={cn(
+                  "rounded-lg border p-3 text-left transition-colors",
+                  mode === "soft"
+                    ? "border-foreground/40 bg-muted/50"
+                    : "hover:bg-muted/30",
+                )}
+              >
+                <span className="text-sm font-medium">Remove from lists</span>
+                <span className="text-muted-foreground mt-1 block text-xs">
+                  Hidden from the pipeline. Calls, transcripts and reporting are
+                  kept, and we can restore it if you ask.
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("permanent");
+                }}
+                className={cn(
+                  "rounded-lg border p-3 text-left transition-colors",
+                  mode === "permanent"
+                    ? "border-destructive/60 bg-destructive/5"
+                    : "hover:bg-muted/30",
+                )}
+              >
+                <span className="text-destructive text-sm font-medium">
+                  Erase permanently
+                </span>
+                <span className="text-muted-foreground mt-1 block text-xs">
+                  Destroys the record, every call, every transcript and every
+                  recording of their voice. Nobody can undo this — use it when
+                  someone asks to be forgotten.
+                </span>
+              </button>
+            </div>
+          )}
+
+          {mode === "permanent" && (
+            <p className="text-destructive text-sm font-medium">
+              {selected.size === 1
+                ? "This buyer and everything recorded about them will be gone for good."
+                : `These ${String(selected.size)} buyers and everything recorded about them will be gone for good.`}
+            </p>
+          )}
 
           <DialogFooter>
             <Button
               variant="outline"
               onClick={() => {
                 setConfirming(false);
+                setMode("soft");
               }}
               disabled={isDeleting}
             >
@@ -305,7 +388,13 @@ export function LeadsTable({ leads, seesAll, canDelete }: LeadsTableProps) {
               {isDeleting && (
                 <Loader2 className="size-4 animate-spin" aria-hidden />
               )}
-              {isDeleting ? "Deleting…" : "Delete"}
+              {isDeleting
+                ? mode === "permanent"
+                  ? "Erasing…"
+                  : "Deleting…"
+                : mode === "permanent"
+                  ? "Erase permanently"
+                  : "Delete"}
             </Button>
           </DialogFooter>
         </DialogContent>

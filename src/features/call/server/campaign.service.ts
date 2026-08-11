@@ -29,6 +29,7 @@ import {
 import { didConnect } from "@/features/call/follow-up-policy";
 import { isWithinCallingHours } from "@/features/call/server/auto-call.service";
 import { lastCallMemory } from "@/features/call/server/call-memory.service";
+import { tenantVoice } from "@/features/call/server/tenant-voice.service";
 import type { StartCampaignInput } from "@/features/call/schemas/campaign.schema";
 import { MAX_CAMPAIGN_LEADS_MESSAGE } from "@/features/call/schemas/campaign.schema";
 import { leadFiltersSchema } from "@/features/lead/schemas/lead.schema";
@@ -451,10 +452,13 @@ async function dialEntry(
   // right person's call log rather than the campaign author's.
   const agentId = lead.assignedUserId ?? target.agentId;
 
+  const voice = await tenantVoice(target.organizationId);
+
   try {
     const result = await provider.placeCall({
       toNumber: lead.phone,
       leadId: lead.id,
+      tenant: voice.tenant,
       ...(agentId === null ? {} : { agentId }),
       context: {
         organizationId: target.organizationId,
@@ -465,6 +469,8 @@ async function dialEntry(
         // which one the call belonged to.
         campaignId: target.campaignId,
         campaignEntryId: target.entryId,
+        companyName: voice.companyName,
+        agentName: voice.agentName,
         leadName: lead.name,
         lastCall: await lastCallMemory(lead.id),
         budgetMin: lead.budgetMin === null ? "" : String(lead.budgetMin),

@@ -44,8 +44,11 @@ export class VapiProvider implements TelephonyProvider {
 
   async placeCall(input: PlaceCallInput): Promise<PlaceCallResult> {
     const apiKey = env.VAPI_API_KEY;
-    const assistantId = env.VAPI_ASSISTANT_ID;
-    const phoneNumberId = env.VAPI_PHONE_NUMBER_ID;
+    // The tenant's own assistant and number win over the deployment defaults,
+    // so one consultancy's buyer never sees another's caller ID.
+    const assistantId = input.tenant?.assistantId ?? env.VAPI_ASSISTANT_ID;
+    const phoneNumberId =
+      input.tenant?.phoneNumberId ?? env.VAPI_PHONE_NUMBER_ID;
 
     if (
       apiKey === undefined ||
@@ -67,7 +70,31 @@ export class VapiProvider implements TelephonyProvider {
         customer: { number: input.toNumber },
         // Available to the assistant's prompt as {{variableName}}, which is
         // how it greets the buyer by name and knows their budget.
-        assistantOverrides: { variableValues: input.context ?? {} },
+        assistantOverrides: {
+          variableValues: input.context ?? {},
+          // Voice and transcriber are overridden per call rather than per
+          // assistant, so every tenant keeps running the one maintained script
+          // while still sounding like themselves.
+          ...(input.tenant?.voiceId === undefined
+            ? {}
+            : {
+                voice: {
+                  // Never assume the vendor: an ElevenLabs id sent as Azure
+                  // does not fall back, it fails the call outright.
+                  provider: input.tenant.voiceProvider ?? "azure",
+                  voiceId: input.tenant.voiceId,
+                },
+              }),
+          ...(input.tenant?.languages === undefined ||
+          input.tenant.languages.length === 0
+            ? {}
+            : {
+                transcriber: {
+                  provider: "soniox",
+                  languages: [...input.tenant.languages],
+                },
+              }),
+        },
         // Comes back on the end-of-call report; this is what attributes it.
         metadata: {
           ...(input.leadId === undefined ? {} : { leadId: input.leadId }),

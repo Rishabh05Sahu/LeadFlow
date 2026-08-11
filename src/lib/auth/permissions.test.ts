@@ -136,6 +136,31 @@ describe("least privilege", () => {
     }
   });
 
+  it("reserves permanent erasure for admins", () => {
+    // Erasing a buyer destroys call recordings and cannot be undone by anyone,
+    // so it is deliberately narrower than the delete that merely hides a row.
+    for (const role of [
+      UserRole.SALES_MANAGER,
+      UserRole.SALES_EXECUTIVE,
+      UserRole.RECEPTIONIST,
+      UserRole.VIEWER,
+    ]) {
+      expect(hasPermission(role, "lead:purge")).toBe(false);
+    }
+
+    expect(hasPermission(UserRole.ORG_ADMIN, "lead:purge")).toBe(true);
+    expect(hasPermission(UserRole.PLATFORM_OWNER, "lead:purge")).toBe(true);
+  });
+
+  it("never grants erasure without ordinary delete", () => {
+    // Purging is an escalation of deleting, not a way around it.
+    for (const role of Object.values(UserRole)) {
+      if (hasPermission(role, "lead:purge")) {
+        expect(hasPermission(role, "lead:delete")).toBe(true);
+      }
+    }
+  });
+
   it("excludes the platform owner from invitable roles", () => {
     expect(ASSIGNABLE_ROLES).not.toContain(UserRole.PLATFORM_OWNER);
   });

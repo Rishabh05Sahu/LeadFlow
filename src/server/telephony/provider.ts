@@ -22,6 +22,27 @@ export interface PlaceCallInput {
   agentId?: string;
   /** Free-form context handed to an AI assistant — buyer name, budget, notes. */
   context?: Record<string, unknown>;
+
+  /**
+   * The calling organization's own voice identity, when it has one.
+   *
+   * Everything here falls back to the deployment default. That fallback is the
+   * dangerous path rather than the safe one: a tenant with no assistant of its
+   * own borrows the shared script, and the shared script must therefore never
+   * name a company. See `companyName` in the call context.
+   */
+  tenant?: {
+    /** A dedicated assistant, for a consultancy whose script truly differs. */
+    assistantId?: string | undefined;
+    /** The number to call from. Its caller ID is what a buyer sees. */
+    phoneNumberId?: string | undefined;
+    /** Provider voice to speak with. */
+    voiceId?: string | undefined;
+    /** Which vendor that voice belongs to — "azure", "11labs", and so on. */
+    voiceProvider?: string | undefined;
+    /** Languages the transcriber should expect. */
+    languages?: readonly string[] | undefined;
+  };
 }
 
 export interface PlaceCallResult {

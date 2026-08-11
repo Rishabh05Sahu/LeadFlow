@@ -13,6 +13,7 @@ import { hasPermission } from "@/lib/auth/permissions";
 import { requirePermission } from "@/server/auth/context";
 
 import { CallingSettingsForm } from "@/features/organization/components/calling-settings-form";
+import { VoiceIdentityForm } from "@/features/organization/components/voice-identity-form";
 import { OrganizationForm } from "@/features/organization/components/organization-form";
 import { getOrganization } from "@/features/organization/server/organization.service";
 
@@ -79,6 +80,31 @@ export default async function SettingsPage() {
               callingHoursStart: organization.callingHoursStart,
               callingHoursEnd: organization.callingHoursEnd,
               autoCallNewLeads: organization.autoCallNewLeads,
+            }}
+          />
+        </CardContent>
+      </Card>
+
+      <Card className="mt-6 max-w-2xl">
+        <CardHeader>
+          <CardTitle className="text-base">Voice</CardTitle>
+          <CardDescription>
+            Who the assistant says it is, how it sounds, and which number your
+            buyers see.
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent>
+          <VoiceIdentityForm
+            canEdit={canEdit}
+            companyName={organization.name}
+            defaultValues={{
+              voiceAgentName: organization.voiceAgentName,
+              voiceProvider: organization.voiceProvider,
+              voiceId: organization.voiceId,
+              voiceLanguages: organization.voiceLanguages,
+              voicePhoneNumberId: organization.voicePhoneNumberId,
+              voiceAssistantId: organization.voiceAssistantId,
             }}
           />
         </CardContent>

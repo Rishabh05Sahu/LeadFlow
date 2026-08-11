@@ -107,6 +107,29 @@ model Organization {
   callingHoursStart Int @default(9)
   callingHoursEnd   Int @default(20)
 
+  /// What the assistant calls itself on this consultancy's calls. Null falls
+  /// back to the deployment default.
+  voiceAgentName String?
+
+  /// Which voice vendor `voiceId` belongs to, e.g. "azure" or "11labs".
+  /// Stored alongside the id because the same string means nothing without it —
+  /// assuming one vendor is how a voice silently fails to speak.
+  voiceProvider String?
+
+  /// The provider voice to speak with, e.g. "hi-IN-AartiNeural". Null uses the
+  /// shared assistant's own voice.
+  voiceId String?
+
+  /// Languages the transcriber should expect, e.g. ["hi", "en"]. Empty leaves
+  /// the shared assistant's configuration alone.
+  voiceLanguages String[] @default([])
+
+  /// A dedicated provider assistant, for a consultancy whose script genuinely
+  /// differs rather than merely reading differently. Almost always null: one
+  /// shared assistant with per-call overrides is what keeps every tenant on the
+  /// same maintained prompt.
+  voiceAssistantId String?
+
   users         User[]
   invitations   Invitation[]
   auditLogs     AuditLog[]

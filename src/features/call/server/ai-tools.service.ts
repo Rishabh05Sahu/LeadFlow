@@ -13,7 +13,11 @@ import {
   readText,
 } from "@/features/call/lead-capture-policy";
 import { localityVariants } from "@/features/call/locality-policy";
-import { formatBudgetRange, formatRupees } from "@/lib/format";
+import {
+  DEFAULT_CURRENCY,
+  formatBudgetRange,
+  formatMoney,
+} from "@/lib/format";
 import { prisma } from "@/server/db/prisma";
 
 const log = createLogger("ai-tools");
@@ -34,6 +38,22 @@ export interface ToolContext {
   organizationId: string;
   /** The lead being spoken to, when the call is attributed to one. */
   leadId: string | null;
+}
+
+/**
+ * The currency this organization prices in.
+ *
+ * Read per tool call rather than passed in: the tools are invoked from a
+ * webhook that knows only the tenant id, and reading "₹65 L" to a buyer who
+ * prices in yen is not a formatting slip, it is a wrong number said aloud.
+ */
+async function currencyFor(organizationId: string): Promise<string> {
+  const organization = await prisma.organization.findFirst({
+    where: { id: organizationId, deletedAt: null },
+    select: { currency: true },
+  });
+
+  return organization?.currency ?? DEFAULT_CURRENCY;
 }
 
 /**
@@ -138,10 +158,14 @@ export async function searchProperties(
     return NOTHING_AVAILABLE;
   }
 
+  const currency = await currencyFor(context.organizationId);
+
   return properties
     .map((p) => {
       const price =
-        p.price === null ? "price on request" : formatRupees(Number(p.price));
+        p.price === null
+          ? "price on request"
+          : formatMoney(Number(p.price), currency);
       const parts = [
         p.title,
         p.configuration,
@@ -378,9 +402,14 @@ export async function bookSiteVisit(
 }
 
 /** Human-readable budget, for reading a lead's own range back to them. */
-export function describeBudget(min: bigint | null, max: bigint | null): string {
+export function describeBudget(
+  min: bigint | null,
+  max: bigint | null,
+  currency: string = DEFAULT_CURRENCY,
+): string {
   return formatBudgetRange(
     min === null ? null : Number(min),
     max === null ? null : Number(max),
+    currency,
   );
 }

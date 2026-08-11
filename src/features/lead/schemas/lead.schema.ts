@@ -136,6 +136,18 @@ export const deleteLeadSchema = z.object({ id: z.string().uuid() });
  */
 export const MAX_BULK_DELETE = 200;
 
+/**
+ * How thoroughly to delete.
+ *
+ * `soft` hides the lead and keeps everything, which is what a pipeline tidy-up
+ * wants. `permanent` destroys the record, its calls, its transcripts and the
+ * recordings of the buyer's voice — the only thing that answers someone asking
+ * to be forgotten, and the only action here with no undo.
+ */
+export const DELETE_MODES = ["soft", "permanent"] as const;
+
+export type DeleteMode = (typeof DELETE_MODES)[number];
+
 export const deleteLeadsSchema = z.object({
   ids: z
     .array(z.string().uuid())
@@ -144,6 +156,8 @@ export const deleteLeadsSchema = z.object({
       MAX_BULK_DELETE,
       `You can delete at most ${String(MAX_BULK_DELETE)} leads at a time.`,
     ),
+
+  mode: z.enum(DELETE_MODES).default("soft"),
 });
 
 /** Filters for the lead list. Every field is optional and safe to omit. */

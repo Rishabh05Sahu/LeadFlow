@@ -1,6 +1,7 @@
 import { createLogger } from "@/lib/logger";
 import { prisma } from "@/server/db/prisma";
 import { lastCallMemory } from "@/features/call/server/call-memory.service";
+import { tenantVoice } from "@/features/call/server/tenant-voice.service";
 import { getTelephonyProvider } from "@/server/telephony/registry";
 
 const log = createLogger("auto-call");
@@ -118,13 +119,18 @@ export async function autoCallNewLead(
       return { placed: false, reason: "no-phone" };
     }
 
+    const voice = await tenantVoice(organizationId);
+
     const result = await provider.placeCall({
       toNumber: lead.phone,
+      tenant: voice.tenant,
       leadId: lead.id,
       ...(lead.assignedUserId === null ? {} : { agentId: lead.assignedUserId }),
       context: {
         organizationId,
         leadId: lead.id,
+        companyName: voice.companyName,
+        agentName: voice.agentName,
         leadName: lead.name,
         budgetMin: lead.budgetMin === null ? "" : String(lead.budgetMin),
         budgetMax: lead.budgetMax === null ? "" : String(lead.budgetMax),

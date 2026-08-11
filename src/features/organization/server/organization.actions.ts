@@ -9,10 +9,12 @@ import { withErrorHandling } from "@/server/actions/action-result";
 import {
   updateCallingSettingsSchema,
   updateOrganizationSchema,
+  updateVoiceIdentitySchema,
 } from "@/features/organization/schemas/organization.schema";
 import {
   updateCallingSettings,
   updateOrganization,
+  updateVoiceIdentity,
 } from "@/features/organization/server/organization.service";
 
 /** Updates the current organization's profile. Requires `settings:update`. */
@@ -54,6 +56,28 @@ export async function updateCallingSettingsAction(
     revalidatePath("/leads");
     revalidatePath("/campaigns");
 
+    return null;
+  });
+}
+
+/**
+ * Updates how the assistant introduces this consultancy. Requires
+ * `settings:update`.
+ *
+ * Revalidates the calling pages too — the agent name and number appear on
+ * every call those pages describe.
+ */
+export async function updateVoiceIdentityAction(
+  input: unknown,
+): Promise<ActionResult<null>> {
+  return withErrorHandling("organization.updateVoiceIdentity", async () => {
+    const context = await requirePermission("settings:update");
+    const data = updateVoiceIdentitySchema.parse(input);
+
+    await updateVoiceIdentity(context, data);
+
+    revalidatePath("/settings");
+    revalidatePath("/campaigns");
     return null;
   });
 }

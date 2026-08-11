@@ -116,10 +116,15 @@ export async function deleteLeadsAction(
   input: unknown,
 ): Promise<ActionResult<DeleteLeadsResult>> {
   return withErrorHandling("lead.deleteMany", async () => {
-    const context = await requirePermission("lead:delete");
-    const { ids } = deleteLeadsSchema.parse(input);
+    const { ids, mode } = deleteLeadsSchema.parse(input);
 
-    const result = await deleteLeads(context, ids);
+    // Erasing a buyer outright is a different decision from tidying the
+    // pipeline, so it needs the permission that says so — held by admins only.
+    const context = await requirePermission(
+      mode === "permanent" ? "lead:purge" : "lead:delete",
+    );
+
+    const result = await deleteLeads(context, ids, mode);
 
     revalidatePath("/leads");
     revalidatePath("/pipeline");

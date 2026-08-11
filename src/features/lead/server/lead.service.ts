@@ -18,6 +18,7 @@ import { notify } from "@/server/services/notification.service";
 
 import type {
   CreateLeadInput,
+  DeleteMode,
   FollowUpWindow,
   LeadFilters,
   UpdateLeadInput,
@@ -687,6 +688,10 @@ export async function deleteLead(
 export interface DeleteLeadsResult {
   /** Leads actually removed. */
   deleted: number;
+  /** True when the records were destroyed rather than hidden. */
+  permanent: boolean;
+  /** Calls, and their transcripts and recordings, destroyed with them. */
+  callsDestroyed: number;
   /**
    * Ids the caller asked for that were not theirs to delete — already gone,
    * another tenant's, or another agent's. Reported rather than thrown on, so
@@ -711,6 +716,7 @@ export interface DeleteLeadsResult {
 export async function deleteLeads(
   context: OrgContext,
   ids: readonly string[],
+  mode: DeleteMode = "soft",
 ): Promise<DeleteLeadsResult> {
   // Duplicates in the payload would inflate every count that follows.
   const requested = [...new Set(ids)];
@@ -726,6 +732,10 @@ export async function deleteLeads(
 
   const deletableIds = leads.map((lead) => lead.id);
   const now = new Date();
+
+  if (mode === "permanent") {
+    return purgeLeads(context, deletableIds);
+  }
 
   const { callsCancelled } = await prisma.$transaction(async (tx) => {
     await tx.lead.updateMany({
@@ -774,6 +784,100 @@ export async function deleteLeads(
     deleted: deletableIds.length,
     missed: requested.length - deletableIds.length,
     callsCancelled,
+    permanent: false,
+    callsDestroyed: 0,
+  };
+}
+
+/**
+ * Destroys leads outright, with everything recorded about them.
+ *
+ * Calls and appointments are deleted explicitly rather than left to the
+ * database. Their foreign keys are `SetNull`, so simply removing the lead would
+ * leave the transcript — and the recording of the buyer's voice, and the number
+ * dialled — sitting in the calls table with only the name detached. That is not
+ * erasure, and a person who asked to be forgotten would still be on file.
+ *
+ * Activities, tasks and campaign entries cascade from the lead itself.
+ *
+ * Unlike every other read here, this deliberately ignores `deletedAt`: the
+ * usual case is a lead tidied away months ago whose buyer now asks to be
+ * forgotten for real, and refusing to erase it because it is already hidden
+ * would be exactly the wrong answer.
+ *
+ * @throws {NotFoundError} when none of the ids belong to the caller.
+ */
+export async function purgeLeads(
+  context: OrgContext,
+  ids: readonly string[],
+): Promise<DeleteLeadsResult> {
+  const requested = [...new Set(ids)];
+
+  // Scope without the soft-delete filter — see above.
+  const scope: Prisma.LeadWhereInput = { ...leadScope(context) };
+  delete scope.deletedAt;
+
+  const leads = await prisma.lead.findMany({
+    where: { ...scope, id: { in: requested } },
+    select: { id: true },
+  });
+
+  if (leads.length === 0) {
+    throw new NotFoundError("Lead");
+  }
+
+  const targetIds = leads.map((lead) => lead.id);
+
+  const { callsDestroyed } = await prisma.$transaction(async (tx) => {
+    const calls = await tx.call.deleteMany({
+      where: {
+        leadId: { in: targetIds },
+        organizationId: context.organizationId,
+      },
+    });
+
+    await tx.appointment.deleteMany({
+      where: {
+        leadId: { in: targetIds },
+        organizationId: context.organizationId,
+      },
+    });
+
+    await tx.lead.deleteMany({
+      where: { id: { in: targetIds }, organizationId: context.organizationId },
+    });
+
+    return { callsDestroyed: calls.count };
+  });
+
+  log.warn(
+    { count: targetIds.length, callsDestroyed },
+    "leads permanently erased",
+  );
+
+  // Records the ids and the counts, and deliberately no name, phone or email.
+  // An audit entry naming the person would put the very data back on file that
+  // this action exists to remove — "we erased them" must not quietly mean "we
+  // kept a copy in the log".
+  await recordAudit({
+    organizationId: context.organizationId,
+    actorId: context.userId,
+    action: "lead.purged",
+    entityType: "Lead",
+    metadata: {
+      leadIds: targetIds,
+      count: targetIds.length,
+      callsDestroyed,
+      permanent: true,
+    },
+  });
+
+  return {
+    deleted: targetIds.length,
+    missed: requested.length - targetIds.length,
+    callsCancelled: 0,
+    permanent: true,
+    callsDestroyed,
   };
 }
 
