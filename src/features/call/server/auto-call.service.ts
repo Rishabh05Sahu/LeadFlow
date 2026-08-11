@@ -2,6 +2,7 @@ import { createLogger } from "@/lib/logger";
 import { prisma } from "@/server/db/prisma";
 import { lastCallMemory } from "@/features/call/server/call-memory.service";
 import { tenantVoice } from "@/features/call/server/tenant-voice.service";
+import { firstName } from "@/features/lead/lead-name";
 import { getTelephonyProvider } from "@/server/telephony/registry";
 
 const log = createLogger("auto-call");
@@ -130,8 +131,10 @@ export async function autoCallNewLead(
         organizationId,
         leadId: lead.id,
         companyName: voice.companyName,
+        companyPitch: voice.pitch,
         agentName: voice.agentName,
         leadName: lead.name,
+        leadFirstName: firstName(lead.name),
         budgetMin: lead.budgetMin === null ? "" : String(lead.budgetMin),
         budgetMax: lead.budgetMax === null ? "" : String(lead.budgetMax),
         preferredLocation: lead.preferredLocation ?? "",

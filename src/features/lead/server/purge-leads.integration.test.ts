@@ -91,14 +91,18 @@ async function seed(): Promise<{ context: OrgContext; orgId: string; leadId: str
 }
 
 afterAll(async () => {
-  for (const orgId of created) {
-    await prisma.call.deleteMany({ where: { organizationId: orgId } });
-    await prisma.leadActivity.deleteMany({ where: { organizationId: orgId } });
-    await prisma.task.deleteMany({ where: { organizationId: orgId } });
-    await prisma.lead.deleteMany({ where: { organizationId: orgId } });
-    await prisma.user.deleteMany({ where: { organizationId: orgId } });
-    await prisma.organization.delete({ where: { id: orgId } });
-  }
+  // By set, not per organization — see the note in the multi-tenant suite.
+  const where = { organizationId: { in: created } };
+
+  await prisma.call.deleteMany({ where });
+  await prisma.leadActivity.deleteMany({ where });
+  await prisma.task.deleteMany({ where });
+  await prisma.appointment.deleteMany({ where });
+  await prisma.lead.deleteMany({ where });
+  await prisma.auditLog.deleteMany({ where });
+  await prisma.user.deleteMany({ where });
+  await prisma.organization.deleteMany({ where: { id: { in: created } } });
+
   await prisma.$disconnect();
 });
 

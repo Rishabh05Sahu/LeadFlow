@@ -30,6 +30,7 @@ import { didConnect } from "@/features/call/follow-up-policy";
 import { isWithinCallingHours } from "@/features/call/server/auto-call.service";
 import { lastCallMemory } from "@/features/call/server/call-memory.service";
 import { tenantVoice } from "@/features/call/server/tenant-voice.service";
+import { firstName } from "@/features/lead/lead-name";
 import type { StartCampaignInput } from "@/features/call/schemas/campaign.schema";
 import { MAX_CAMPAIGN_LEADS_MESSAGE } from "@/features/call/schemas/campaign.schema";
 import { leadFiltersSchema } from "@/features/lead/schemas/lead.schema";
@@ -471,7 +472,11 @@ async function dialEntry(
         campaignEntryId: target.entryId,
         companyName: voice.companyName,
         agentName: voice.agentName,
+        companyPitch: voice.pitch,
         leadName: lead.name,
+        // Derived here rather than left to the model, which reads whatever the
+        // portal captured — titles, capitals and all.
+        leadFirstName: firstName(lead.name),
         lastCall: await lastCallMemory(lead.id),
         budgetMin: lead.budgetMin === null ? "" : String(lead.budgetMin),
         budgetMax: lead.budgetMax === null ? "" : String(lead.budgetMax),

@@ -28,6 +28,7 @@ export interface OrganizationSummary {
   autoCallNewLeads: boolean;
   /** How this consultancy sounds and which number it calls from. */
   voiceAgentName: string | null;
+  voicePitch: string | null;
   voiceProvider: string | null;
   voiceId: string | null;
   voiceLanguages: string[];
@@ -65,6 +66,7 @@ export async function getOrganization(
       callingHoursEnd: true,
       autoCallNewLeads: true,
       voiceAgentName: true,
+      voicePitch: true,
       voiceProvider: true,
       voiceId: true,
       voiceLanguages: true,
@@ -248,6 +250,7 @@ export async function updateVoiceIdentity(
     where: { id: context.organizationId },
     data: {
       voiceAgentName: blankToNull(input.voiceAgentName),
+      voicePitch: blankToNull(input.voicePitch),
       voiceProvider: blankToNull(input.voiceProvider),
       voiceId: blankToNull(input.voiceId),
       voiceLanguages: languages,

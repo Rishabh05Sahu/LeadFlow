@@ -16,6 +16,7 @@ import { prisma } from "@/server/db/prisma";
 import { canSeeAll, ownerScope } from "@/server/scope";
 import { lastCallMemory } from "@/features/call/server/call-memory.service";
 import { tenantVoice } from "@/features/call/server/tenant-voice.service";
+import { firstName } from "@/features/lead/lead-name";
 import { recordAudit } from "@/server/services/audit.service";
 import { getTelephonyProvider } from "@/server/telephony/registry";
 
@@ -408,8 +409,10 @@ export async function placeAiCall(
       leadId: lead.id,
       agentId: context.userId,
       companyName: voice.companyName,
+      companyPitch: voice.pitch,
       agentName: voice.agentName,
       leadName: lead.name,
+      leadFirstName: firstName(lead.name),
       budgetMin: lead.budgetMin === null ? "" : String(lead.budgetMin),
       budgetMax: lead.budgetMax === null ? "" : String(lead.budgetMax),
       preferredLocation: lead.preferredLocation ?? "",

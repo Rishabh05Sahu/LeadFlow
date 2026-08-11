@@ -111,6 +111,12 @@ model Organization {
   /// back to the deployment default.
   voiceAgentName String?
 
+  /// One line of credibility, said after the buyer agrees to talk — "हमने इस
+  /// साल 50+ घर बेचे हैं". Stored per organization and spoken only when set,
+  /// because a sales claim has to be the consultancy's own: an assistant that
+  /// invented one would be lying to a buyer on their behalf.
+  voicePitch String?
+
   /// Which voice vendor `voiceId` belongs to, e.g. "azure" or "11labs".
   /// Stored alongside the id because the same string means nothing without it —
   /// assuming one vendor is how a voice silently fails to speak.

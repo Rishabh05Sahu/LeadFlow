@@ -24,6 +24,7 @@ interface VoiceIdentityFormProps {
   companyName: string;
   defaultValues: {
     voiceAgentName: string | null;
+    voicePitch: string | null;
     voiceProvider: string | null;
     voiceId: string | null;
     voiceLanguages: string[];
@@ -59,6 +60,7 @@ export function VoiceIdentityForm({
   const [agentName, setAgentName] = useState(
     defaultValues.voiceAgentName ?? "",
   );
+  const [pitch, setPitch] = useState(defaultValues.voicePitch ?? "");
   const [provider, setProvider] = useState(
     defaultValues.voiceProvider ?? NONE,
   );
@@ -84,6 +86,7 @@ export function VoiceIdentityForm({
       try {
         const result = await updateVoiceIdentityAction({
           voiceAgentName: agentName,
+          voicePitch: pitch,
           voiceProvider: provider === NONE ? "" : provider,
           voiceId,
           voiceLanguages: languages,
@@ -127,6 +130,25 @@ export function VoiceIdentityForm({
             {companyName} से&rdquo;
           </span>
           . Leave blank to use the default.
+        </p>
+      </div>
+
+      <div className="grid gap-2">
+        <Label htmlFor="voice-pitch">One line about your company</Label>
+        <Input
+          id="voice-pitch"
+          value={pitch}
+          onChange={(event) => {
+            setPitch(event.target.value);
+          }}
+          placeholder="इस साल हमने 50+ घर बेचे हैं"
+          disabled={!canEdit}
+          maxLength={200}
+        />
+        <p className="text-muted-foreground text-xs">
+          Said once, after the buyer agrees to talk. Leave blank and she says
+          nothing about the company — she will never invent a claim, because a
+          number said to a buyer has to be one you stand behind.
         </p>
       </div>
 

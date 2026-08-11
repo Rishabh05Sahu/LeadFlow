@@ -115,6 +115,17 @@ export const updateVoiceIdentitySchema = z
       .max(40, "Keep the name short enough to say.")
       .optional(),
 
+    /**
+     * One line of credibility, said after the buyer agrees to talk.
+     * Optional and never invented — a sales claim has to be the
+     * consultancy's own.
+     */
+    voicePitch: z
+      .string()
+      .trim()
+      .max(200, "Keep it to one line — it is said out loud.")
+      .optional(),
+
     voiceProvider: z.union([z.literal(""), z.enum(VOICE_PROVIDERS)]).optional(),
 
     voiceId: z

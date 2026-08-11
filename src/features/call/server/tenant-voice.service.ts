@@ -18,6 +18,8 @@ export interface TenantVoice {
   companyName: string;
   /** What the assistant calls itself for this tenant. */
   agentName: string;
+  /** One line of credibility, spoken only when the consultancy set one. */
+  pitch: string;
   /** The organization's currency, so prices are said in the right money. */
   currency: string;
   /** Routing and voice overrides for the provider. */
@@ -51,6 +53,7 @@ export async function tenantVoice(
         name: true,
         currency: true,
         voiceAgentName: true,
+        voicePitch: true,
         voiceId: true,
         voiceProvider: true,
         voiceLanguages: true,
@@ -67,6 +70,7 @@ export async function tenantVoice(
     return {
       companyName: organization.name,
       agentName: organization.voiceAgentName ?? DEFAULT_AGENT_NAME,
+      pitch: organization.voicePitch ?? "",
       currency: organization.currency || DEFAULT_CURRENCY,
       tenant: {
         assistantId: organization.voiceAssistantId ?? undefined,
@@ -95,6 +99,7 @@ function fallback(): TenantVoice {
   return {
     companyName: "our office",
     agentName: DEFAULT_AGENT_NAME,
+    pitch: "",
     currency: DEFAULT_CURRENCY,
     tenant: {},
   };

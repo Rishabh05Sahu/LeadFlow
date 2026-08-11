@@ -150,19 +150,25 @@ beforeEach(() => {
 });
 
 afterAll(async () => {
-  for (const orgId of orgIds) {
-    await prisma.callCampaignEntry.deleteMany({ where: { organizationId: orgId } });
-    await prisma.callCampaign.deleteMany({ where: { organizationId: orgId } });
-    await prisma.call.deleteMany({ where: { organizationId: orgId } });
-    await prisma.leadActivity.deleteMany({ where: { organizationId: orgId } });
-    await prisma.task.deleteMany({ where: { organizationId: orgId } });
-    await prisma.appointment.deleteMany({ where: { organizationId: orgId } });
-    await prisma.property.deleteMany({ where: { organizationId: orgId } });
-    await prisma.lead.deleteMany({ where: { organizationId: orgId } });
-    await prisma.auditLog.deleteMany({ where: { organizationId: orgId } });
-    await prisma.user.deleteMany({ where: { organizationId: orgId } });
-    await prisma.organization.delete({ where: { id: orgId } });
-  }
+  // Deleted by set rather than one organization at a time. A loop here meant
+  // ten round trips per tenant against a hosted database, which quietly grew
+  // past the hook timeout as the suite gained scenarios — a green run reported
+  // as a failure, and leaked rows left behind each time.
+  const where = { organizationId: { in: orgIds } };
+
+  await prisma.callCampaignEntry.deleteMany({ where });
+  await prisma.callCampaign.deleteMany({ where });
+  await prisma.campaignSchedule.deleteMany({ where });
+  await prisma.call.deleteMany({ where });
+  await prisma.leadActivity.deleteMany({ where });
+  await prisma.task.deleteMany({ where });
+  await prisma.appointment.deleteMany({ where });
+  await prisma.property.deleteMany({ where });
+  await prisma.lead.deleteMany({ where });
+  await prisma.auditLog.deleteMany({ where });
+  await prisma.user.deleteMany({ where });
+  await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
+
   await prisma.$disconnect();
 });
 
