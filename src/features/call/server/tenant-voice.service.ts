@@ -1,6 +1,12 @@
 import { createLogger } from "@/lib/logger";
 import { DEFAULT_CURRENCY } from "@/lib/format";
 import { prisma } from "@/server/db/prisma";
+import {
+  greetingFor,
+  languageRuleFor,
+  toConversationLanguage,
+  transcriberLanguages,
+} from "@/features/call/language-policy";
 
 const log = createLogger("tenant-voice");
 
@@ -22,6 +28,8 @@ export interface TenantVoice {
   pitch: string;
   /** The organization's currency, so prices are said in the right money. */
   currency: string;
+  /** The rule the assistant follows about which language to speak. */
+  languageRule: string;
   /** Routing and voice overrides for the provider. */
   tenant: {
     assistantId?: string | undefined;
@@ -29,6 +37,7 @@ export interface TenantVoice {
     voiceId?: string | undefined;
     voiceProvider?: string | undefined;
     languages?: readonly string[] | undefined;
+    firstMessage?: string | undefined;
   };
 }
 
@@ -57,6 +66,7 @@ export async function tenantVoice(
         voiceId: true,
         voiceProvider: true,
         voiceLanguages: true,
+        voiceLanguage: true,
         voiceAssistantId: true,
         voicePhoneNumberId: true,
       },
@@ -67,20 +77,30 @@ export async function tenantVoice(
       return fallback();
     }
 
+    const language = toConversationLanguage(organization.voiceLanguage);
+
     return {
       companyName: organization.name,
       agentName: organization.voiceAgentName ?? DEFAULT_AGENT_NAME,
       pitch: organization.voicePitch ?? "",
       currency: organization.currency || DEFAULT_CURRENCY,
+      languageRule: languageRuleFor(language),
       tenant: {
         assistantId: organization.voiceAssistantId ?? undefined,
         phoneNumberId: organization.voicePhoneNumberId ?? undefined,
         voiceId: organization.voiceId ?? undefined,
         voiceProvider: organization.voiceProvider ?? undefined,
+        // A strict call still listens for both languages, so a buyer who
+        // answers in the wrong one can be understood and asked to switch.
         languages:
-          organization.voiceLanguages.length === 0
-            ? undefined
-            : organization.voiceLanguages,
+          language === "auto"
+            ? organization.voiceLanguages.length === 0
+              ? undefined
+              : organization.voiceLanguages
+            : transcriberLanguages(language),
+        ...(language === "auto"
+          ? {}
+          : { firstMessage: greetingFor(language) }),
       },
     };
   } catch (error) {
@@ -101,6 +121,7 @@ function fallback(): TenantVoice {
     agentName: DEFAULT_AGENT_NAME,
     pitch: "",
     currency: DEFAULT_CURRENCY,
+    languageRule: languageRuleFor("auto"),
     tenant: {},
   };
 }

@@ -132,6 +132,7 @@ export async function autoCallNewLead(
         leadId: lead.id,
         companyName: voice.companyName,
         companyPitch: voice.pitch,
+      languageRule: voice.languageRule,
         agentName: voice.agentName,
         leadName: lead.name,
         leadFirstName: firstName(lead.name),

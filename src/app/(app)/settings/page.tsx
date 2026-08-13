@@ -101,6 +101,7 @@ export default async function SettingsPage() {
             defaultValues={{
               voiceAgentName: organization.voiceAgentName,
               voicePitch: organization.voicePitch,
+              voiceLanguage: organization.voiceLanguage,
               voiceProvider: organization.voiceProvider,
               voiceId: organization.voiceId,
               voiceLanguages: organization.voiceLanguages,

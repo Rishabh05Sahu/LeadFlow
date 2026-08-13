@@ -473,6 +473,7 @@ async function dialEntry(
         companyName: voice.companyName,
         agentName: voice.agentName,
         companyPitch: voice.pitch,
+        languageRule: voice.languageRule,
         leadName: lead.name,
         // Derived here rather than left to the model, which reads whatever the
         // portal captured — titles, capitals and all.

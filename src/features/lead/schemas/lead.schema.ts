@@ -185,3 +185,22 @@ export const leadFiltersSchema = z.object({
 });
 
 export type LeadFilters = z.infer<typeof leadFiltersSchema>;
+
+/**
+ * Importing a spreadsheet of leads.
+ *
+ * The file arrives as text rather than a handle: it is parsed on the server, so
+ * what is stored is decided by code the browser cannot influence.
+ */
+export const importLeadsSchema = z.object({
+  /** The CSV, already read on the client. */
+  text: z.string().min(1, "That file is empty.").max(5_000_000, "That file is too large."),
+
+  /** Optional owner for every lead in the file. */
+  assignedUserId: z.union([z.literal(""), z.string().uuid()]).optional(),
+
+  /** Manual column choices, when the detected ones were wrong. */
+  columns: z.record(z.string(), z.string()).optional(),
+});
+
+export type ImportLeadsInput = z.infer<typeof importLeadsSchema>;

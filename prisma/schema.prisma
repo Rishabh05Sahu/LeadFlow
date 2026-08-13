@@ -130,6 +130,16 @@ model Organization {
   /// the shared assistant's configuration alone.
   voiceLanguages String[] @default([])
 
+  /// The one language a call is conducted in — "en" or "hi".
+  ///
+  /// Null means mirror the buyer, which is the older behaviour and still the
+  /// right one for a bilingual market. Set, it is strict: the assistant greets,
+  /// speaks and answers only in this language, and asks a buyer who uses
+  /// another to switch. Half-enforcing it is worse than not enforcing it — an
+  /// assistant that answers in Hindi after insisting on English has simply
+  /// told the buyer it is not listening.
+  voiceLanguage String?
+
   /// A dedicated provider assistant, for a consultancy whose script genuinely
   /// differs rather than merely reading differently. Almost always null: one
   /// shared assistant with per-call overrides is what keeps every tenant on the

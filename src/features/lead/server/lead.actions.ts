@@ -12,8 +12,15 @@ import {
   createLeadSchema,
   deleteLeadSchema,
   deleteLeadsSchema,
+  importLeadsSchema,
   updateLeadSchema,
 } from "@/features/lead/schemas/lead.schema";
+import {
+  importLeads,
+  previewImport,
+  type ImportPreview,
+  type ImportResult,
+} from "@/features/lead/server/lead-import.service";
 import {
   assignLead,
   changeLeadStatus,
@@ -132,6 +139,41 @@ export async function deleteLeadsAction(
     if (result.callsCancelled > 0) {
       revalidatePath("/campaigns");
     }
+
+    return result;
+  });
+}
+
+/**
+ * Works out what importing a file would do, without writing anything.
+ * Requires `lead:create`.
+ */
+export async function previewImportAction(
+  input: unknown,
+): Promise<ActionResult<ImportPreview>> {
+  return withErrorHandling("lead.previewImport", async () => {
+    const context = await requirePermission("lead:create");
+    const { text, columns } = importLeadsSchema.parse(input);
+
+    return previewImport(context, text, columns);
+  });
+}
+
+/** Imports the leads a file describes. Requires `lead:create`. */
+export async function importLeadsAction(
+  input: unknown,
+): Promise<ActionResult<ImportResult>> {
+  return withErrorHandling("lead.import", async () => {
+    const context = await requirePermission("lead:create");
+    const { text, assignedUserId, columns } = importLeadsSchema.parse(input);
+
+    const result = await importLeads(context, text, {
+      assignedUserId,
+      columns,
+    });
+
+    revalidatePath("/leads");
+    revalidatePath("/dashboard");
 
     return result;
   });

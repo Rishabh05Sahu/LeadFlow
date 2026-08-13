@@ -42,6 +42,13 @@ export interface PlaceCallInput {
     voiceProvider?: string | undefined;
     /** Languages the transcriber should expect. */
     languages?: readonly string[] | undefined;
+    /**
+     * The opening line, when this tenant's call is conducted in a particular
+     * language. Overridden per call because the greeting has to agree with the
+     * language rule — a Hindi hello on an English-only call contradicts it
+     * before the buyer has said a word.
+     */
+    firstMessage?: string | undefined;
   };
 }
 

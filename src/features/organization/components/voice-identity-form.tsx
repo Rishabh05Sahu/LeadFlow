@@ -16,6 +16,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
+import {
+  AUTO_LANGUAGE,
+  greetingFor,
+  toConversationLanguage,
+} from "@/features/call/language-policy";
+import { LANGUAGE_OPTIONS, languageOption } from "@/features/call/language-catalogue";
 import { updateVoiceIdentityAction } from "@/features/organization/server/organization.actions";
 
 interface VoiceIdentityFormProps {
@@ -25,6 +31,7 @@ interface VoiceIdentityFormProps {
   defaultValues: {
     voiceAgentName: string | null;
     voicePitch: string | null;
+    voiceLanguage: string | null;
     voiceProvider: string | null;
     voiceId: string | null;
     voiceLanguages: string[];
@@ -61,6 +68,9 @@ export function VoiceIdentityForm({
     defaultValues.voiceAgentName ?? "",
   );
   const [pitch, setPitch] = useState(defaultValues.voicePitch ?? "");
+  const [language, setLanguage] = useState(
+    toConversationLanguage(defaultValues.voiceLanguage),
+  );
   const [provider, setProvider] = useState(
     defaultValues.voiceProvider ?? NONE,
   );
@@ -87,6 +97,7 @@ export function VoiceIdentityForm({
         const result = await updateVoiceIdentityAction({
           voiceAgentName: agentName,
           voicePitch: pitch,
+          voiceLanguage: language,
           voiceProvider: provider === NONE ? "" : provider,
           voiceId,
           voiceLanguages: languages,
@@ -132,6 +143,51 @@ export function VoiceIdentityForm({
           . Leave blank to use the default.
         </p>
       </div>
+
+      <div className="grid gap-2">
+        <Label htmlFor="conversation-language">Conversation language</Label>
+        <Select
+          value={language}
+          onValueChange={(value) => {
+            setLanguage(toConversationLanguage(value));
+          }}
+          disabled={!canEdit}
+        >
+          <SelectTrigger id="conversation-language">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={AUTO_LANGUAGE}>
+              Whatever the buyer speaks (Hindi or English)
+            </SelectItem>
+            {LANGUAGE_OPTIONS.map((option) => (
+              <SelectItem key={option.code} value={option.code}>
+                {option.label} — {option.nativeLabel}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-muted-foreground text-xs">
+          {language === AUTO_LANGUAGE
+            ? "She follows the buyer, switching between Hindi and English as they do."
+            : `Every sentence is in ${languageOption(language)?.label ?? language}, starting with the greeting. A buyer who replies in another language is asked once to switch, and she carries on either way.`}
+        </p>
+      </div>
+
+      {language !== AUTO_LANGUAGE && (
+        <div className="bg-muted/40 grid gap-1 rounded-lg border p-3">
+          <p className="text-xs font-medium">She will open with</p>
+          <p className="text-sm">{greetingFor(language)}</p>
+          <p className="text-muted-foreground mt-1 text-xs">
+            Suggested voice for {languageOption(language)?.label}:{" "}
+            <span className="text-foreground">
+              {languageOption(language)?.suggestedVoice}
+            </span>
+            . Set it below, or the call keeps the current voice — which will
+            read this greeting with the wrong accent.
+          </p>
+        </div>
+      )}
 
       <div className="grid gap-2">
         <Label htmlFor="voice-pitch">One line about your company</Label>

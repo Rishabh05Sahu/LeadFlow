@@ -79,6 +79,7 @@ async function makeTenant(options: {
   languages?: string[];
   assistantId?: string | null;
   phoneNumberId?: string | null;
+  language?: string | null;
   price?: bigint;
 }): Promise<Tenant> {
   const stamp = `${String(Date.now())}-${String(Math.round(performance.now() * 1000))}`;
@@ -95,6 +96,7 @@ async function makeTenant(options: {
       voiceAgentName: options.agentName ?? null,
       voiceId: options.voiceId ?? null,
       voiceLanguages: options.languages ?? [],
+      voiceLanguage: options.language ?? null,
       voiceAssistantId: options.assistantId ?? null,
       voicePhoneNumberId: options.phoneNumberId ?? null,
       users: {
@@ -501,5 +503,160 @@ describe("an admin configures their own voice", () => {
 
     expect(placed[0]!.context.agentName).toBe("Bina");
     expect(placed[0]!.context.companyName).toBe("B Realty");
+  });
+});
+
+describe("the conversation language is enforced", () => {
+  it("25. an English-only org greets in English", async () => {
+    // A Hindi hello on an English-only call contradicts the rule before the
+    // buyer has said a word.
+    const tenant = await makeTenant({ name: "English Realty", language: "en" });
+
+    await placeAiCall(tenant.context, tenant.leadId);
+
+    const greeting = String(placed[0]!.tenant?.firstMessage);
+    expect(greeting).toContain("Do you have two minutes?");
+    expect(greeting).not.toMatch(/[ऀ-ॿ]/);
+  });
+
+  it("26. a Hindi-only org greets in Hindi", async () => {
+    const tenant = await makeTenant({ name: "Hindi Realty", language: "hi" });
+
+    await placeAiCall(tenant.context, tenant.leadId);
+
+    expect(String(placed[0]!.tenant?.firstMessage)).toMatch(/[ऀ-ॿ]/);
+  });
+
+  it("27. an English-only call is told to stay in English", async () => {
+    const tenant = await makeTenant({ name: "English Realty", language: "en" });
+
+    await placeAiCall(tenant.context, tenant.leadId);
+
+    const rule = String(placed[0]!.context.languageRule);
+    expect(rule).toContain("entire call in English");
+    expect(rule).toContain("Never switch");
+  });
+
+  it("28. a Hindi-only call is told to stay in Hindi", async () => {
+    // The rule names the language in English — it is an instruction the model
+    // reads, never something a buyer hears. What the buyer hears is the
+    // greeting, and that is native.
+    const tenant = await makeTenant({ name: "Hindi Realty", language: "hi" });
+
+    await placeAiCall(tenant.context, tenant.leadId);
+
+    expect(String(placed[0]!.context.languageRule)).toContain(
+      "entire call in Hindi",
+    );
+    expect(String(placed[0]!.tenant?.firstMessage)).toMatch(/[ऀ-ॿ]/);
+  });
+
+  it("29. an unset language still mirrors the buyer", async () => {
+    // The older behaviour has to survive, or every existing tenant silently
+    // changes how it speaks.
+    const tenant = await makeTenant({ name: "Bilingual Realty" });
+
+    await placeAiCall(tenant.context, tenant.leadId);
+
+    expect(String(placed[0]!.context.languageRule)).toContain(
+      "Reply in the language they used",
+    );
+    // No greeting override: the shared assistant's own opening is used.
+    expect(placed[0]!.tenant?.firstMessage).toBeUndefined();
+  });
+
+  it("30. a strict call still listens for the other languages", async () => {
+    // Otherwise a buyer answering in the wrong language is transcribed as
+    // nonsense and cannot be asked to switch. Order is not a contract — the
+    // chosen language simply leads.
+    const tenant = await makeTenant({ name: "English Realty", language: "en" });
+
+    await placeAiCall(tenant.context, tenant.leadId);
+
+    expect(placed[0]!.tenant?.languages).toEqual(
+      expect.arrayContaining(["en", "hi"]),
+    );
+  });
+
+  it("31. two orgs on the same deployment speak different languages", async () => {
+    const english = await makeTenant({ name: "English Realty", language: "en" });
+    const hindi = await makeTenant({ name: "Hindi Realty", language: "hi" });
+
+    await placeAiCall(english.context, english.leadId);
+    await placeAiCall(hindi.context, hindi.leadId);
+
+    expect(String(placed[0]!.tenant?.firstMessage)).not.toMatch(/[ऀ-ॿ]/);
+    expect(String(placed[1]!.tenant?.firstMessage)).toMatch(/[ऀ-ॿ]/);
+  });
+
+  it("32. a campaign call obeys the language too", async () => {
+    // The setting must not apply only to calls placed by hand.
+    const tenant = await makeTenant({ name: "English Realty", language: "en" });
+
+    await startCampaign(tenant.context, {
+      filters: {},
+      concurrency: 1,
+      skipCalledWithinHours: 0,
+    });
+
+    expect(String(placed[0]!.tenant?.firstMessage)).toContain(
+      "Do you have two minutes?",
+    );
+    expect(String(placed[0]!.context.languageRule)).toContain("English");
+  });
+
+  it("33. changing the setting changes the next call", async () => {
+    const tenant = await makeTenant({ name: "Switching Realty" });
+
+    await updateVoiceIdentity(tenant.context, { voiceLanguage: "en" });
+    await placeAiCall(tenant.context, tenant.leadId);
+    expect(String(placed[0]!.tenant?.firstMessage)).not.toMatch(/[ऀ-ॿ]/);
+
+    await updateVoiceIdentity(tenant.context, { voiceLanguage: "hi" });
+    await placeAiCall(tenant.context, tenant.leadId);
+    expect(String(placed[1]!.tenant?.firstMessage)).toMatch(/[ऀ-ॿ]/);
+  });
+
+  it("34. clearing it returns to mirroring the buyer", async () => {
+    const tenant = await makeTenant({ name: "Reverting Realty", language: "en" });
+
+    await updateVoiceIdentity(tenant.context, { voiceLanguage: "auto" });
+    await placeAiCall(tenant.context, tenant.leadId);
+
+    expect(placed[0]!.tenant?.firstMessage).toBeUndefined();
+    expect(String(placed[0]!.context.languageRule)).toContain(
+      "Reply in the language they used",
+    );
+  });
+});
+
+describe("the catalogue covers more than two languages", () => {
+  it("35. any catalogue language works end to end", async () => {
+    // Not just the two we started with — a Tamil consultancy has to be greeted
+    // in Tamil and held to it.
+    const tenant = await makeTenant({ name: "Chennai Realty", language: "ta" });
+
+    await placeAiCall(tenant.context, tenant.leadId);
+
+    expect(String(placed[0]!.tenant?.firstMessage)).toMatch(/[஀-௿]/);
+    expect(String(placed[0]!.context.languageRule)).toContain(
+      "entire call in Tamil",
+    );
+    // Listens for Tamil plus the two it must understand to ask them to switch.
+    expect(placed[0]!.tenant?.languages).toEqual(
+      expect.arrayContaining(["ta", "hi", "en"]),
+    );
+  });
+
+  it("36. an unsupported language falls back to mirroring", async () => {
+    // A code we cannot speak must never silently enforce itself.
+    const tenant = await makeTenant({ name: "Odd Realty", language: "klingon" });
+
+    await placeAiCall(tenant.context, tenant.leadId);
+
+    expect(placed[0]!.tenant?.firstMessage).toBeUndefined();
+    expect(String(placed[0]!.context.languageRule)).toContain(
+      "Reply in the language they used",
+    );
   });
 });

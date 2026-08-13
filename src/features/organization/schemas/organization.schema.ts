@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+import { AUTO_LANGUAGE } from "@/features/call/language-policy";
+import { isSupportedLanguage } from "@/features/call/language-catalogue";
+
 /**
  * Organization profile validation.
  *
@@ -124,6 +127,19 @@ export const updateVoiceIdentitySchema = z
       .string()
       .trim()
       .max(200, "Keep it to one line — it is said out loud.")
+      .optional(),
+
+    /** "auto" mirrors the buyer; any catalogue code is enforced strictly. */
+    voiceLanguage: z
+      .string()
+      .trim()
+      .refine(
+        (value) =>
+          value === "" ||
+          value === AUTO_LANGUAGE ||
+          isSupportedLanguage(value),
+        "We do not speak that language yet.",
+      )
       .optional(),
 
     voiceProvider: z.union([z.literal(""), z.enum(VOICE_PROVIDERS)]).optional(),

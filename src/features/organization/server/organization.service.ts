@@ -11,6 +11,7 @@ import type {
   UpdateVoiceIdentityInput,
 } from "@/features/organization/schemas/organization.schema";
 import { parseLanguageList } from "@/features/organization/schemas/organization.schema";
+import { AUTO_LANGUAGE } from "@/features/call/language-policy";
 
 export interface OrganizationSummary {
   id: string;
@@ -32,6 +33,7 @@ export interface OrganizationSummary {
   voiceProvider: string | null;
   voiceId: string | null;
   voiceLanguages: string[];
+  voiceLanguage: string | null;
   voicePhoneNumberId: string | null;
   voiceAssistantId: string | null;
   subscriptionPlan: string;
@@ -70,6 +72,7 @@ export async function getOrganization(
       voiceProvider: true,
       voiceId: true,
       voiceLanguages: true,
+      voiceLanguage: true,
       voicePhoneNumberId: true,
       voiceAssistantId: true,
       subscriptionPlan: true,
@@ -254,6 +257,11 @@ export async function updateVoiceIdentity(
       voiceProvider: blankToNull(input.voiceProvider),
       voiceId: blankToNull(input.voiceId),
       voiceLanguages: languages,
+      // "auto" is the absence of a rule, so it is stored as null.
+      voiceLanguage:
+        input.voiceLanguage === undefined || input.voiceLanguage === "" || input.voiceLanguage === AUTO_LANGUAGE
+          ? null
+          : input.voiceLanguage,
       voicePhoneNumberId: phoneNumberId,
       voiceAssistantId: blankToNull(input.voiceAssistantId),
     },

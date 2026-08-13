@@ -72,6 +72,9 @@ export class VapiProvider implements TelephonyProvider {
         // how it greets the buyer by name and knows their budget.
         assistantOverrides: {
           variableValues: input.context ?? {},
+          ...(input.tenant?.firstMessage === undefined
+            ? {}
+            : { firstMessage: input.tenant.firstMessage }),
           // Voice and transcriber are overridden per call rather than per
           // assistant, so every tenant keeps running the one maintained script
           // while still sounding like themselves.

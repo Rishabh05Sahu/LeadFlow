@@ -16,6 +16,7 @@ import { prisma } from "@/server/db/prisma";
 import { StartCampaignDialog } from "@/features/call/components/start-campaign-dialog";
 import { countActiveCampaigns } from "@/features/call/server/campaign.service";
 import { LeadFilters } from "@/features/lead/components/lead-filters";
+import { ImportLeadsDialog } from "@/features/lead/components/import-leads-dialog";
 import { LeadFormDialog } from "@/features/lead/components/lead-form-dialog";
 import { LeadsTable } from "@/features/lead/components/leads-table";
 import { leadFiltersSchema } from "@/features/lead/schemas/lead.schema";
@@ -98,6 +99,12 @@ export default async function LeadsPage({
                     start: org?.callingHoursStart ?? 9,
                     end: org?.callingHoursEnd ?? 20,
                   }}
+                />
+              )}
+              {canCreate && (
+                <ImportLeadsDialog
+                  members={assignableMembers}
+                  canAssign={canAssign}
                 />
               )}
               {canCreate && (
