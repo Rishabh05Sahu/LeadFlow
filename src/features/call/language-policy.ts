@@ -97,3 +97,59 @@ export function languageRuleFor(language: ConversationLanguage): string {
     "Keep property and money words as buyers actually say them — BHK, lakh, crore, EMI, sq ft. Do not translate them into formal equivalents nobody uses.",
   ].join("\n");
 }
+
+/**
+ * The voice that should speak this call.
+ *
+ * A chosen language with no voice of its own is the failure this exists to
+ * prevent: the call falls back to the deployment's Hindi voice, which then
+ * tries to pronounce Bengali and produces sounds that are not words in any
+ * language. The buyer hears gibberish and hangs up.
+ *
+ * An explicit choice always wins — an admin who has picked a specific voice
+ * knows something this table does not. But an *absent* choice resolves to the
+ * language's own voice rather than to whatever the deployment happens to use.
+ */
+export function voiceForLanguage(
+  language: ConversationLanguage,
+  explicitVoiceId: string | null | undefined,
+): { voiceId: string; provider: string } | null {
+  if (explicitVoiceId !== null && explicitVoiceId !== undefined && explicitVoiceId !== "") {
+    return null;
+  }
+
+  const option = languageOption(language);
+
+  return option === null
+    ? null
+    : { voiceId: option.suggestedVoice, provider: "azure" };
+}
+
+/**
+ * Whether a chosen voice can actually pronounce the chosen language.
+ *
+ * Only a warning, never a block: voice ids are provider-specific and this can
+ * only check the ones shaped like a locale. But a Hindi voice set on a Bengali
+ * call is worth saying out loud in the settings screen, because the result is
+ * unintelligible rather than merely accented.
+ */
+export function voiceMatchesLanguage(
+  language: ConversationLanguage,
+  voiceId: string | null | undefined,
+): boolean {
+  if (
+    !isStrict(language) ||
+    voiceId === null ||
+    voiceId === undefined ||
+    voiceId === ""
+  ) {
+    return true;
+  }
+
+  // Only locale-shaped ids carry a language; anything else is unknowable here.
+  if (!/^[a-z]{2}-[A-Z]{2}-/.test(voiceId)) {
+    return true;
+  }
+
+  return voiceId.toLowerCase().startsWith(`${language.toLowerCase()}-`);
+}

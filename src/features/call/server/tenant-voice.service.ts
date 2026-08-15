@@ -3,6 +3,7 @@ import { DEFAULT_CURRENCY } from "@/lib/format";
 import { prisma } from "@/server/db/prisma";
 import {
   greetingFor,
+  voiceForLanguage,
   languageRuleFor,
   toConversationLanguage,
   transcriberLanguages,
@@ -78,6 +79,7 @@ export async function tenantVoice(
     }
 
     const language = toConversationLanguage(organization.voiceLanguage);
+    const fallbackVoice = voiceForLanguage(language, organization.voiceId);
 
     return {
       companyName: organization.name,
@@ -88,8 +90,13 @@ export async function tenantVoice(
       tenant: {
         assistantId: organization.voiceAssistantId ?? undefined,
         phoneNumberId: organization.voicePhoneNumberId ?? undefined,
-        voiceId: organization.voiceId ?? undefined,
-        voiceProvider: organization.voiceProvider ?? undefined,
+        // A chosen language with no voice of its own must not fall back to the
+        // deployment's Hindi voice — it would try to pronounce the language and
+        // produce sounds that are not words.
+        voiceId:
+          organization.voiceId ?? fallbackVoice?.voiceId ?? undefined,
+        voiceProvider:
+          organization.voiceProvider ?? fallbackVoice?.provider ?? undefined,
         // A strict call still listens for both languages, so a buyer who
         // answers in the wrong one can be understood and asked to switch.
         languages:

@@ -61,6 +61,9 @@ const { tenantVoice } = await import(
 const { updateVoiceIdentity } = await import(
   "@/features/organization/server/organization.service"
 );
+const { LANGUAGE_OPTIONS } = await import(
+  "@/features/call/language-catalogue"
+);
 
 const orgIds: string[] = [];
 
@@ -658,5 +661,58 @@ describe("the catalogue covers more than two languages", () => {
     expect(String(placed[0]!.context.languageRule)).toContain(
       "Reply in the language they used",
     );
+  });
+});
+
+describe("every offered language works end to end", () => {
+  it("37. every language reaches the call with a voice that speaks it", async () => {
+    // The live failure: Bengali selected, Hindi voice left in place, and the
+    // buyer heard sounds that were not words. Checked for all of them at once
+    // because the next language added is the next chance to repeat it.
+    for (const option of LANGUAGE_OPTIONS) {
+      const tenant = await makeTenant({
+        name: `${option.label} Realty`,
+        language: option.code,
+      });
+
+      placed.length = 0;
+      await placeAiCall(tenant.context, tenant.leadId);
+
+      const call = placed[0]!;
+
+      expect(String(call.tenant?.firstMessage)).toBe(option.greeting);
+      expect(call.tenant?.voiceId).toBe(option.suggestedVoice);
+      expect(String(call.tenant?.voiceId).startsWith(`${option.code}-`)).toBe(
+        true,
+      );
+      expect(call.tenant?.languages).toContain(option.code);
+      expect(String(call.context.languageRule)).toContain(
+        `entire call in ${option.label}`,
+      );
+    }
+  }, 240_000);
+
+  it("38. an explicitly chosen voice still wins over the language default", async () => {
+    const tenant = await makeTenant({ name: "Cloned Voice Realty", language: "ta" });
+
+    await updateVoiceIdentity(tenant.context, {
+      voiceLanguage: "ta",
+      voiceProvider: "11labs",
+      voiceId: "XdxOBLRN2UCpaYs8XVA7",
+    });
+
+    await placeAiCall(tenant.context, tenant.leadId);
+
+    expect(placed[0]!.tenant?.voiceId).toBe("XdxOBLRN2UCpaYs8XVA7");
+    expect(placed[0]!.tenant?.voiceProvider).toBe("11labs");
+  });
+
+  it("39. no language chosen means no voice imposed", async () => {
+    const tenant = await makeTenant({ name: "Bilingual Realty" });
+
+    await placeAiCall(tenant.context, tenant.leadId);
+
+    expect(placed[0]!.tenant?.voiceId).toBeUndefined();
+    expect(placed[0]!.tenant?.firstMessage).toBeUndefined();
   });
 });

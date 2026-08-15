@@ -20,6 +20,7 @@ import {
   AUTO_LANGUAGE,
   greetingFor,
   toConversationLanguage,
+  voiceMatchesLanguage,
 } from "@/features/call/language-policy";
 import { LANGUAGE_OPTIONS, languageOption } from "@/features/call/language-catalogue";
 import { updateVoiceIdentityAction } from "@/features/organization/server/organization.actions";
@@ -88,6 +89,10 @@ export function VoiceIdentityForm({
   // A voice id the provider cannot place is worse than no voice id: the call
   // fails outright rather than falling back.
   const needsProvider = voiceId.trim() !== "" && provider === NONE;
+
+  // The failure that produced gibberish on a live call: a Hindi voice set on a
+  // Bengali conversation. It does not sound accented, it sounds like nothing.
+  const voiceWrongLanguage = !voiceMatchesLanguage(language, voiceId.trim());
 
   function save(): void {
     setIsSaving(true);
@@ -179,12 +184,11 @@ export function VoiceIdentityForm({
           <p className="text-xs font-medium">She will open with</p>
           <p className="text-sm">{greetingFor(language)}</p>
           <p className="text-muted-foreground mt-1 text-xs">
-            Suggested voice for {languageOption(language)?.label}:{" "}
+            Leave the voice blank and calls use{" "}
             <span className="text-foreground">
               {languageOption(language)?.suggestedVoice}
             </span>
-            . Set it below, or the call keeps the current voice — which will
-            read this greeting with the wrong accent.
+            , which speaks {languageOption(language)?.label}.
           </p>
         </div>
       )}
@@ -243,6 +247,17 @@ export function VoiceIdentityForm({
           />
         </div>
       </div>
+
+      {voiceWrongLanguage && (
+        <p className="text-destructive text-xs">
+          That voice does not speak{" "}
+          {languageOption(language)?.label ?? "this language"}. A voice reading a
+          language it cannot pronounce produces sounds that are not words —
+          clear the field to use{" "}
+          {languageOption(language)?.suggestedVoice}, or pick a{" "}
+          {languageOption(language)?.label} voice.
+        </p>
+      )}
 
       {needsProvider && (
         <p className="text-destructive text-xs">
@@ -304,7 +319,10 @@ export function VoiceIdentityForm({
 
       {canEdit && (
         <div className="flex justify-end">
-          <Button onClick={save} disabled={isSaving || needsProvider}>
+          <Button
+            onClick={save}
+            disabled={isSaving || needsProvider || voiceWrongLanguage}
+          >
             {isSaving && <Loader2 className="size-4 animate-spin" aria-hidden />}
             {isSaving ? "Saving…" : "Save voice settings"}
           </Button>
