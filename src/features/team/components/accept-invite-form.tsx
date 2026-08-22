@@ -17,6 +17,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 
 import {
@@ -113,9 +114,8 @@ export function AcceptInviteForm({ token, email }: AcceptInviteFormProps) {
             <FormItem>
               <FormLabel>Choose a password</FormLabel>
               <FormControl>
-                <Input
+                <PasswordInput
                   {...field}
-                  type="password"
                   autoComplete="new-password"
                   disabled={isSubmitting}
                 />
@@ -135,9 +135,8 @@ export function AcceptInviteForm({ token, email }: AcceptInviteFormProps) {
             <FormItem>
               <FormLabel>Confirm password</FormLabel>
               <FormControl>
-                <Input
+                <PasswordInput
                   {...field}
-                  type="password"
                   autoComplete="new-password"
                   disabled={isSubmitting}
                 />
